@@ -1,0 +1,16 @@
+# Changelog
+
+Versioning: a patch bump (0.1.0 → 0.1.1) for every fix or tweak, a minor bump
+(0.1.0 → 0.2.0) for every new feature. See CLAUDE.md.
+
+## 0.1.0 (2026-11-26)
+
+First public release.
+
+- TL;DW panel on YouTube watch pages: summarize the video on request, streamed as it is written.
+- Reads the transcript from the open tab (no background browser), including long videos.
+- Summaries cached per video and prompt, transcripts per video; reopening is free.
+- Clickable `[m:ss]` timestamps that jump the video.
+- Settings: Anthropic API key with a test button, model (Opus 5.5, Sonnet 5.5, Haiku 5.5,
+  Fable 5.2 or any id), effort, an editable prompt with a genre-aware default.
+- Light and dark themes that follow YouTube's.

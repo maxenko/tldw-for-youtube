@@ -1,0 +1,38 @@
+# On a version tag (created by `npm version patch|minor` and pushed with
+# `git push --follow-tags`): check, build, zip, and publish a GitHub release with the zip.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tag matches package.json
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but package.json says $v"; exit 1; }
+      - run: npm run check
+      - run: npm run package
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          notes="$(awk -v v="$v" '$0 ~ "^## "v" " {on=1; next} /^## / {on=0} on' CHANGELOG.md)"
+          gh release create "$GITHUB_REF_NAME" "release/tldw-for-youtube-$v.zip" \
+            --title "TL;DW for YouTube $v" \
+            --notes "${notes:-See CHANGELOG.md}
+
+          **Install:** download the zip below, unzip it into a folder you'll keep, open \`brave://extensions\` (or \`chrome://extensions\`), turn on Developer mode, click **Load unpacked** and choose the folder."

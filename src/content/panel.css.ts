@@ -1,0 +1,89 @@
+// Panel styles, scoped by the shadow root. The panel carries its own light and dark
+// palettes instead of borrowing YouTube's CSS variables: YouTube renamed those once
+// already (--yt-spec-* -> --yt-sys-color-*, seen 2026-11), which left dark text on the
+// dark theme. content/index.ts sets data-theme on the host from YouTube's theme.
+export const PANEL_CSS = `
+:host {
+  all: initial; display: block; margin-bottom: 24px;
+  --fg: #0f0f0f;
+  --muted: #606060;
+  --card: #f2f2f2;
+  --layer: rgba(0, 0, 0, 0.08);
+  --layer-strong: rgba(0, 0, 0, 0.14);
+  --link: #065fd4;
+  --danger: #cc0000;
+  --primary-bg: #0f0f0f;
+  --primary-fg: #ffffff;
+  color-scheme: light;
+}
+:host([data-theme="dark"]) {
+  --fg: #f1f1f1;
+  --muted: #aaaaaa;
+  --card: #272727;
+  --layer: rgba(255, 255, 255, 0.1);
+  --layer-strong: rgba(255, 255, 255, 0.2);
+  --link: #3ea6ff;
+  --danger: #ff6b6b;
+  --primary-bg: #f1f1f1;
+  --primary-fg: #0f0f0f;
+  color-scheme: dark;
+}
+.card {
+  font-family: "Roboto", "Arial", sans-serif;
+  color: var(--fg);
+  background: var(--card);
+  border-radius: 12px;
+  overflow: hidden;
+}
+header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px;
+}
+header .title { font-size: 16px; font-weight: 500; flex: 1; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
+header .chev { display: inline-block; transition: transform .15s; font-size: 12px; color: var(--muted); }
+.collapsed header .chev { transform: rotate(-90deg); }
+.collapsed .body { display: none; }
+button {
+  font: inherit; font-size: 14px; font-weight: 500;
+  border: none; border-radius: 18px; padding: 0 14px; height: 32px;
+  cursor: pointer;
+  background: var(--layer);
+  color: var(--fg);
+}
+button:hover { background: var(--layer-strong); }
+button.primary { background: var(--primary-bg); color: var(--primary-fg); }
+button.primary:hover { background: var(--primary-bg); opacity: .85; }
+button.icon { width: 32px; padding: 0; font-size: 16px; line-height: 32px; }
+button[hidden] { display: none; }
+.body { padding: 0 14px 12px; font-size: 14px; line-height: 1.5; }
+.status { color: var(--muted); padding: 4px 0 2px; display: flex; align-items: center; gap: 8px; }
+.status.error { color: var(--danger); }
+.spinner {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--layer-strong);
+  border-top-color: var(--fg);
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.summary { max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+.summary:empty { display: none; }
+.summary h3, .summary h4, .summary h5, .summary h6 { font-size: 15px; margin: 12px 0 4px; font-weight: 600; }
+.summary h3:first-child, .summary p:first-child { margin-top: 4px; }
+.summary p { margin: 6px 0; }
+.summary ul, .summary ol { margin: 6px 0; padding-left: 20px; }
+.summary li { margin: 3px 0; }
+.summary code { font-family: monospace; font-size: 13px; background: var(--layer); padding: 0 4px; border-radius: 4px; }
+.summary blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--layer-strong); color: var(--muted); }
+.summary hr { border: none; border-top: 1px solid var(--layer-strong); margin: 10px 0; }
+.summary .ts {
+  height: auto; padding: 0 5px; border-radius: 4px; font-size: 13px; font-weight: 500;
+  background: var(--layer);
+  color: var(--link);
+}
+.meta { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--layer); font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.meta:empty { display: none; }
+/* The info text shrinks with an ellipsis so the Copy button never wraps to its own line. */
+.meta .info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta button { height: 26px; font-size: 12px; padding: 0 10px; }
+.intro { color: var(--muted); margin: 2px 0 8px; }
+`;

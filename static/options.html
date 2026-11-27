@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TL;DW for YouTube — Settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <h1>TL;DW for YouTube</h1>
+      <p class="lede">
+        Too long; didn't watch. Open any YouTube video and click <b>Summarize</b> in the <b>TL;DW</b> panel on the
+        right. Nothing is sent anywhere until you click it, and results are cached, so opening a video again costs
+        nothing.
+      </p>
+
+      <section>
+        <h2>Provider</h2>
+        <label for="provider">Service</label>
+        <select id="provider">
+          <option value="anthropic">Anthropic (Claude)</option>
+        </select>
+
+        <label for="apiKey">Anthropic API key</label>
+        <div class="row">
+          <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" />
+          <button id="toggleKey" type="button" class="secondary">Show</button>
+          <button id="testKey" type="button" class="secondary">Test</button>
+        </div>
+        <p class="hint">
+          Create one at <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">platform.claude.com</a>
+          (choose <i>Somewhere else — use an API key</i>, and add a few dollars of credit under Billing). Summaries are
+          billed to your Anthropic account. The key is stored only in this browser profile and sent only to
+          api.anthropic.com.
+        </p>
+        <p id="testResult" class="hint" role="status"></p>
+
+        <label for="model">Model</label>
+        <select id="model"></select>
+        <input id="customModel" type="text" spellcheck="false" placeholder="Model id, e.g. claude-opus-5-5" hidden />
+        <p class="hint">A one-hour video is roughly 10–15k input tokens: about $0.05 on Opus 5.5, under a cent on Haiku 5.5.</p>
+
+        <label for="effort">Effort</label>
+        <select id="effort">
+          <option value="low">Low — fastest, cheapest</option>
+          <option value="medium">Medium (default)</option>
+          <option value="high">High — most thorough</option>
+        </select>
+      </section>
+
+      <section>
+        <h2>Summary prompt</h2>
+        <label for="prompt">What should the summary contain?</label>
+        <textarea id="prompt" rows="9" spellcheck="true"></textarea>
+        <p class="hint">
+          Timestamps written like <code>[12:34]</code> become clickable and jump the video there. Summaries are cached per
+          video <i>and</i> per prompt: changing the prompt gives new summaries, and switching back brings the old ones back.
+        </p>
+        <button id="resetPrompt" type="button" class="secondary">Reset to default prompt</button>
+      </section>
+
+      <div class="actions">
+        <button id="save" type="button">Save</button>
+        <span id="saved" class="hint" role="status"></span>
+      </div>
+
+      <section>
+        <h2>Cache</h2>
+        <p id="cacheStats" class="hint">…</p>
+        <button id="clearCache" type="button" class="secondary">Clear cached summaries and transcripts</button>
+      </section>
+      <p class="hint footer">
+        <a href="https://github.com/maxenko/tldw-for-youtube" target="_blank" rel="noreferrer">Source code, help and privacy policy</a>
+      </p>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

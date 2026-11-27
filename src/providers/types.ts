@@ -1,0 +1,40 @@
+import type { ErrorCode } from "../shared/protocol";
+import type { Settings } from "../shared/settings";
+
+// The seam for other LLMs. A provider turns (system, user) text into streamed text and
+// maps its own failures onto ProviderError codes the panel knows how to explain.
+
+export interface SummarizeInput {
+  system: string;
+  user: string;
+  settings: Settings;
+  signal: AbortSignal;
+  onText: (delta: string) => void;
+}
+
+export interface SummarizeResult {
+  /** Model that actually answered (may differ from the requested one after a fallback). */
+  model: string;
+  stopReason: string;
+}
+
+export interface Provider {
+  id: string;
+  label: string;
+  /** Null when the settings are usable, otherwise what the user must fix. */
+  configProblem(settings: Settings): string | null;
+  /** The model name to record on a summary made with these settings. */
+  modelName(settings: Settings): string;
+  summarize(input: SummarizeInput): Promise<SummarizeResult>;
+  /** Cheap credential check for the options page (no tokens spent). */
+  test(settings: Settings): Promise<void>;
+}
+
+export class ProviderError extends Error {
+  constructor(
+    public code: ErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}

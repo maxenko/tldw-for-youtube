@@ -1,0 +1,55 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fff;
+  --fg: #0f0f0f;
+  --muted: #606060;
+  --line: #e5e5e5;
+  --field: #f8f8f8;
+  --accent: #0f0f0f;
+  --accent-fg: #fff;
+  --ok: #1a7f37;
+  --bad: #cc0000;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f0f0f;
+    --fg: #f1f1f1;
+    --muted: #aaa;
+    --line: #303030;
+    --field: #1d1d1d;
+    --accent: #f1f1f1;
+    --accent-fg: #0f0f0f;
+    --ok: #4ac26b;
+    --bad: #ff6b6b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 "Roboto", system-ui, sans-serif; }
+main { max-width: 640px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 24px; font-weight: 500; margin: 0 0 4px; }
+h2 { font-size: 16px; font-weight: 500; margin: 0 0 12px; }
+.lede { color: var(--muted); margin: 0 0 24px; }
+section { border-top: 1px solid var(--line); padding: 20px 0; }
+label { display: block; font-weight: 500; margin: 14px 0 6px; }
+label:first-of-type { margin-top: 0; }
+input, select, textarea {
+  width: 100%; font: inherit; color: var(--fg); background: var(--field);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+}
+textarea { resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+#customModel { margin-top: 8px; }
+.row { display: flex; gap: 8px; }
+.row input { flex: 1; }
+button {
+  font: inherit; font-weight: 500; border: none; border-radius: 18px; padding: 0 16px; height: 36px; cursor: pointer;
+  background: var(--accent); color: var(--accent-fg); white-space: nowrap;
+}
+button.secondary { background: var(--field); color: var(--fg); border: 1px solid var(--line); }
+button:hover { filter: brightness(0.92); }
+.hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+.hint.ok { color: var(--ok); }
+.hint.bad { color: var(--bad); }
+.actions { display: flex; align-items: center; gap: 12px; padding: 8px 0 20px; }
+a { color: inherit; }
+code { font-family: ui-monospace, Consolas, monospace; }
+section > button { margin-top: 12px; }
