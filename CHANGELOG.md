@@ -3,6 +3,11 @@
 Versioning: a patch bump (0.1.0 → 0.1.1) for every fix or tweak, a minor bump
 (0.1.0 → 0.2.0) for every new feature. See CLAUDE.md.
 
+## 0.1.1 (2026-11-26)
+
+- Space below the TL;DW panel so it no longer sits flush against the content under it.
+- Marketing copy and store images no longer mention "Cliffs Notes".
+
 ## 0.1.0 (2026-11-26)
 
 First public release.

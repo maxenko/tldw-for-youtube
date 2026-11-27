@@ -4,7 +4,7 @@
 // dark theme. content/index.ts sets data-theme on the host from YouTube's theme.
 export const PANEL_CSS = `
 :host {
-  all: initial; display: block; margin-bottom: 24px;
+  all: initial; display: block;
   --fg: #0f0f0f;
   --muted: #606060;
   --card: #f2f2f2;
@@ -29,6 +29,8 @@ export const PANEL_CSS = `
   color-scheme: dark;
 }
 .card {
+  /* Spacing below the panel lives here, not on :host: page CSS beats :host rules. */
+  margin-bottom: 24px;
   font-family: "Roboto", "Arial", sans-serif;
   color: var(--fg);
   background: var(--card);
