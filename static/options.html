@@ -10,7 +10,7 @@
     <main>
       <h1>TL;DW for YouTube</h1>
       <p class="lede">
-        Too long; didn't watch. Open any YouTube video and click <b>Summarize</b> in the <b>TL;DW</b> panel on the
+        Too long; didn't watch. Open any YouTube video and click <b>Summarize</b> or <b>Verify claims</b> in the <b>TL;DW</b> panel on the
         right. Nothing is sent anywhere until you click it, and results are cached, so opening a video again costs
         nothing.
       </p>
@@ -60,6 +60,19 @@
         <button id="resetPrompt" type="button" class="secondary">Reset to default prompt</button>
       </section>
 
+      <section>
+        <h2>Fact-check prompt</h2>
+        <label for="checkPrompt">What should <b>Verify claims</b> check, and how should it report?</label>
+        <textarea id="checkPrompt" rows="9" spellcheck="true"></textarea>
+        <label class="check"><input id="checkWebSearch" type="checkbox" /> Search the web to check claims</label>
+        <p class="hint">
+          With search on, Claude looks claims up and lists its sources, and can check recent events. Anthropic bills each
+          search on top of tokens, so a fact-check costs several times more than a summary (at most 8 searches per check).
+          With search off, Claude relies on what it already knows and marks claims it can't confirm.
+        </p>
+        <button id="resetCheckPrompt" type="button" class="secondary">Reset to default prompt</button>
+      </section>
+
       <div class="actions">
         <button id="save" type="button">Save</button>
         <span id="saved" class="hint" role="status"></span>
@@ -68,7 +81,7 @@
       <section>
         <h2>Cache</h2>
         <p id="cacheStats" class="hint">…</p>
-        <button id="clearCache" type="button" class="secondary">Clear cached summaries and transcripts</button>
+        <button id="clearCache" type="button" class="secondary">Clear cached summaries, fact-checks and transcripts</button>
       </section>
       <p class="hint footer">
         <a href="https://github.com/maxenko/tldw-for-youtube" target="_blank" rel="noreferrer">Source code, help and privacy policy</a>

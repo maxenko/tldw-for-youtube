@@ -9,7 +9,8 @@ export type Inline =
   | { type: "text"; text: string }
   | { type: "strong" | "em"; children: Inline[] }
   | { type: "code"; text: string }
-  | { type: "time"; label: string; seconds: number };
+  | { type: "time"; label: string; seconds: number }
+  | { type: "link"; href: string; children: Inline[] };
 
 export type Block =
   | { type: "heading"; level: number; children: Inline[] }
@@ -19,6 +20,9 @@ export type Block =
   | { type: "rule" };
 
 const TIME = /\[(\d{1,2}(?::\d{2}){1,2})(?:\s*[-–]\s*\d{1,2}(?::\d{2}){1,2})?\]/;
+
+/** Only absolute http(s) links: never javascript: or relative URLs into youtube.com. */
+const LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/;
 
 export function parseInline(src: string): Inline[] {
   const out: Inline[] = [];
@@ -38,6 +42,8 @@ export function parseInline(src: string): Inline[] {
     tryRe("code", /`([^`]+)`/);
     tryRe("strong", /\*\*(.+?)\*\*|__(.+?)__/);
     tryRe("em", /(?<![*\w])\*(?!\s)([^*]+?)\*(?!\*)|(?<![_\w])_(?!\s)([^_]+?)_(?![_\w])/);
+    // Links before timestamps, so a tie at the same position goes to the link.
+    tryRe("link", LINK);
     tryRe("time", TIME);
     if (!candidates.length) {
       pushText(rest);
@@ -49,6 +55,7 @@ export function parseInline(src: string): Inline[] {
     const inner = m[1] ?? m[2] ?? "";
     if (kind === "code") out.push({ type: "code", text: inner });
     else if (kind === "strong" || kind === "em") out.push({ type: kind, children: parseInline(inner) });
+    else if (kind === "link") out.push({ type: "link", href: m[2], children: parseInline(m[1]) });
     else {
       const seconds = stampToSeconds(m[1]);
       if (seconds === null) pushText(m[0]);
@@ -121,6 +128,15 @@ export function renderInline(nodes: Inline[], onTime: (seconds: number) => void,
       case "strong":
       case "em": {
         const el = doc.createElement(n.type);
+        el.append(...renderInline(n.children, onTime, doc));
+        return el;
+      }
+      case "link": {
+        const el = doc.createElement("a");
+        el.href = n.href;
+        el.target = "_blank";
+        el.rel = "noopener noreferrer";
+        el.title = n.href;
         el.append(...renderInline(n.children, onTime, doc));
         return el;
       }

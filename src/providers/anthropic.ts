@@ -1,6 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { Source } from "../shared/prompt";
 import type { Settings } from "../shared/settings";
 import { ProviderError, type Provider, type SummarizeInput, type SummarizeResult } from "./types";
+
+/** Web searches one fact-check may run. Each is billed per search, on top of tokens. */
+const MAX_SEARCHES = 8;
+/**
+ * Times a paused server-tool turn is resumed before the answer is taken as it stands. Kept
+ * low: each resumed request may run up to MAX_SEARCHES more searches.
+ */
+const MAX_CONTINUATIONS = 2;
 
 function client(settings: Settings): Anthropic {
   return new Anthropic({
@@ -44,28 +53,52 @@ export const anthropicProvider: Provider = {
     return settings.anthropic.model;
   },
 
-  async summarize({ system, user, settings, signal, onText }: SummarizeInput): Promise<SummarizeResult> {
+  async summarize({ system, user, settings, signal, onText, webSearch, onActivity }: SummarizeInput): Promise<SummarizeResult> {
     try {
-      const stream = client(settings).beta.messages.stream(
-        {
-          model: settings.anthropic.model,
-          max_tokens: 64000,
-          system,
-          messages: [{ role: "user", content: user }],
-          output_config: { effort: settings.anthropic.effort },
-          // If the model declines on policy grounds, the API retries on its default
-          // fallback model inside the same call. Models without fallbacks ignore it.
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
-        },
-        { signal },
-      );
-      stream.on("text", (delta) => onText(delta));
-      const final = await stream.finalMessage();
-      if (final.stop_reason === "refusal") {
-        throw new ProviderError("refusal", "The model declined to summarize this video.");
+      const api = client(settings);
+      const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: user }];
+      const sources: Source[] = [];
+      // Web search runs a server-side loop that can stop with pause_turn; sending the
+      // turn back resumes it. Capped, so a runaway loop can't keep spending.
+      for (let turn = 0; ; turn++) {
+        const stream = api.beta.messages.stream(
+          {
+            model: settings.anthropic.model,
+            max_tokens: 64000,
+            system,
+            messages,
+            output_config: { effort: settings.anthropic.effort },
+            ...(webSearch ? { tools: [{ type: "web_search_20260209" as const, name: "web_search" as const, max_uses: MAX_SEARCHES }] } : {}),
+            // If the model declines on policy grounds, the API retries on its default
+            // fallback model inside the same call. Models without fallbacks ignore it.
+            betas: ["server-side-fallback-2026-07-01"],
+            fallbacks: "default",
+          },
+          { signal },
+        );
+        stream.on("text", (delta) => onText(delta));
+        stream.on("contentBlock", (block) => {
+          if (block.type === "server_tool_use" && block.name === "web_search") {
+            const query = (block.input as { query?: unknown } | null)?.query;
+            onActivity?.(typeof query === "string" ? `Searching: ${query}` : "Searching the web…");
+          }
+        });
+        const final = await stream.finalMessage();
+        if (final.stop_reason === "refusal") {
+          throw new ProviderError("refusal", "The model declined to work on this video.");
+        }
+        for (const block of final.content) {
+          if (block.type !== "text") continue;
+          for (const c of block.citations ?? []) {
+            if (c.type === "web_search_result_location") sources.push({ url: c.url, title: c.title });
+          }
+        }
+        if (final.stop_reason === "pause_turn" && turn < MAX_CONTINUATIONS) {
+          messages.push({ role: "assistant", content: final.content });
+          continue;
+        }
+        return { model: final.model, stopReason: final.stop_reason ?? "end_turn", sources };
       }
-      return { model: final.model, stopReason: final.stop_reason ?? "end_turn" };
     } catch (e) {
       throw mapError(e);
     }

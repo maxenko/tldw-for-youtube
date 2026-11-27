@@ -14,6 +14,12 @@ export const PANEL_CSS = `
   --danger: #cc0000;
   --primary-bg: #0f0f0f;
   --primary-fg: #ffffff;
+  /* Fact-check verdicts. */
+  --v-accurate: #1e8e3e;
+  --v-misleading: #e37400;
+  --v-false: #d93025;
+  --v-unsupported: #8e63ce;
+  --v-unverifiable: #9aa0a6;
   color-scheme: light;
 }
 :host([data-theme="dark"]) {
@@ -26,6 +32,11 @@ export const PANEL_CSS = `
   --danger: #ff6b6b;
   --primary-bg: #f1f1f1;
   --primary-fg: #0f0f0f;
+  --v-accurate: #5bb974;
+  --v-misleading: #fbbc04;
+  --v-false: #f28b82;
+  --v-unsupported: #c58af9;
+  --v-unverifiable: #80868b;
   color-scheme: dark;
 }
 .card {
@@ -53,10 +64,19 @@ button {
   color: var(--fg);
 }
 button:hover { background: var(--layer-strong); }
-button.primary { background: var(--primary-bg); color: var(--primary-fg); }
-button.primary:hover { background: var(--primary-bg); opacity: .85; }
-button.icon { width: 32px; padding: 0; font-size: 16px; line-height: 32px; }
-button[hidden] { display: none; }
+button:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+button:disabled { opacity: .4; cursor: default; }
+button:disabled:hover { background: var(--layer); }
+/* !important: display rules on button classes (button.icon) would otherwise beat it. */
+button[hidden] { display: none !important; }
+.actions { display: flex; align-items: center; gap: 6px; }
+button.icon { width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+button.icon svg { width: 20px; height: 20px; fill: currentColor; }
+/* The result on show: its button takes the strong colour. */
+button.icon[aria-pressed="true"] { background: var(--primary-bg); color: var(--primary-fg); }
+button.icon[aria-pressed="true"]:hover { background: var(--primary-bg); opacity: .85; }
+button.icon[aria-pressed="true"]:disabled:hover { opacity: .4; }
+button.icon[data-action="stop"] { color: var(--danger); }
 .body { padding: 0 14px 12px; font-size: 14px; line-height: 1.5; }
 .status { color: var(--muted); padding: 4px 0 2px; display: flex; align-items: center; gap: 8px; }
 .status.error { color: var(--danger); }
@@ -77,11 +97,37 @@ button[hidden] { display: none; }
 .summary code { font-family: monospace; font-size: 13px; background: var(--layer); padding: 0 4px; border-radius: 4px; }
 .summary blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--layer-strong); color: var(--muted); }
 .summary hr { border: none; border-top: 1px solid var(--layer-strong); margin: 10px 0; }
+.summary a { color: var(--link); text-decoration: none; }
+.summary a:hover { text-decoration: underline; }
 .summary .ts {
   height: auto; padding: 0 5px; border-radius: 4px; font-size: 13px; font-weight: 500;
   background: var(--layer);
   color: var(--link);
 }
+/* Accuracy card above a fact-check. The headline takes the band's colour: green only when
+   every judged claim is accurate. */
+.score { margin: 4px 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--layer); }
+.score:empty { display: none; }
+.score { --band: var(--v-unverifiable); }
+.score.band-good { --band: var(--v-accurate); }
+.score.band-mixed { --band: var(--v-misleading); }
+.score.band-poor { --band: var(--v-false); }
+.score-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.score-pct { font-size: 24px; font-weight: 700; line-height: 1.1; color: var(--band); }
+.score-word { font-size: 15px; font-weight: 600; color: var(--band); }
+.score.band-good .score-word { padding: 1px 8px; border-radius: 10px; background: var(--v-accurate); color: var(--card); }
+.score-off { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--muted); }
+.score-sub { font-size: 12px; color: var(--muted); margin: 2px 0 8px; }
+.score-bar { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; }
+.score-bar .seg { flex: 1 1 0; min-width: 4px; }
+.score-legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.score-legend li { display: flex; align-items: center; gap: 5px; }
+.score-legend .dot { width: 8px; height: 8px; border-radius: 50%; }
+.v-accurate { background: var(--v-accurate); }
+.v-misleading { background: var(--v-misleading); }
+.v-false { background: var(--v-false); }
+.v-unsupported { background: var(--v-unsupported); }
+.v-unverifiable { background: var(--v-unverifiable); }
 .meta { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--layer); font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
 .meta:empty { display: none; }
 /* The info text shrinks with an ellipsis so the Copy button never wraps to its own line. */

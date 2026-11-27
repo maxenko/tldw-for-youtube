@@ -1,27 +1,32 @@
 import { providerFor } from "../providers";
 import { ProviderError } from "../providers/types";
-import { buildUserMessage, SYSTEM_PROMPT } from "../shared/prompt";
+import { buildUserMessage, checkSystemPrompt, sourcesMarkdown, SYSTEM_PROMPT } from "../shared/prompt";
 import {
   PORT_NAME,
-  type CachedSummary,
-  type GetSummaryReply,
+  type CachedResult,
+  type GetResultsReply,
   type PortIn,
   type PortOut,
   type Request,
+  type ResultKind,
   type VideoMeta,
 } from "../shared/protocol";
-import { loadSettings } from "../shared/settings";
+import { loadSettings, type Settings } from "../shared/settings";
 import { toTimestampedText } from "../shared/transcript";
 import * as cache from "./cache";
 
 // ---------------------------------------------------------------------------------------
-// Jobs: one running generation per (video, prompt). A second panel asking for the same
+// Jobs: one running generation per cache key, i.e. per (video, kind, prompt, and for a
+// fact-check, web search on or off). A second panel asking for the same
 // thing (another tab, or the same tab after navigating back) attaches to the running job
 // instead of paying for a second one. A job keeps running when its panel goes away, so
 // the result still lands in the cache; only an explicit Stop aborts it.
 
 interface Job {
+  kind: ResultKind;
   text: string;
+  /** Latest progress note (e.g. a web search), replayed to panels that attach mid-job. */
+  activity: string;
   listeners: Set<chrome.runtime.Port>;
   abort: AbortController;
 }
@@ -52,37 +57,50 @@ function updateKeepAlive() {
   }
 }
 
-async function runJob(key: string, job: Job, meta: VideoMeta) {
+async function runJob(key: string, job: Job, meta: VideoMeta, settings: Settings) {
   try {
-    const settings = await loadSettings();
     const provider = providerFor(settings);
     const transcript = await cache.getTranscript(meta.videoId);
     if (!transcript || transcript.segments.length === 0) {
       throw new ProviderError("no-transcript", "No transcript is cached for this video. Try again.");
     }
+    const inputs = cache.inputsFor(job.kind, settings);
+    const webSearch = job.kind === "check" && settings.checkWebSearch;
     const result = await provider.summarize({
-      system: SYSTEM_PROMPT,
-      user: buildUserMessage(meta, toTimestampedText(transcript.segments), settings.prompt),
+      system: job.kind === "check" ? checkSystemPrompt(webSearch) : SYSTEM_PROMPT,
+      user: buildUserMessage(meta, toTimestampedText(transcript.segments), inputs.prompt),
       settings,
       signal: job.abort.signal,
+      webSearch,
       onText: (delta) => {
         job.text += delta;
         broadcast(job, { type: "delta", text: delta });
       },
+      onActivity: (text) => {
+        job.activity = text;
+        broadcast(job, { type: "activity", text });
+      },
     });
-    const summary: CachedSummary = {
+    const sources = sourcesMarkdown(result.sources);
+    if (sources) {
+      job.text = job.text.trimEnd() + sources;
+      broadcast(job, { type: "snapshot", text: job.text });
+    }
+    const done: CachedResult = {
+      kind: job.kind,
       videoId: meta.videoId,
       title: meta.title,
       channel: meta.channel,
-      prompt: settings.prompt,
+      prompt: inputs.prompt,
+      ...(job.kind === "check" ? { webSearch } : {}),
       provider: provider.id,
       model: result.model,
       text: job.text,
       createdAt: Date.now(),
       stopReason: result.stopReason,
     };
-    await cache.putSummary(summary);
-    broadcast(job, { type: "done", summary, fromCache: false });
+    await cache.putResult(done);
+    broadcast(job, { type: "done", result: done, fromCache: false });
   } catch (e) {
     const err = e instanceof ProviderError ? e : new ProviderError("other", String(e));
     broadcast(job, { type: "error", code: err.code, message: err.message });
@@ -92,35 +110,38 @@ async function runJob(key: string, job: Job, meta: VideoMeta) {
   }
 }
 
-async function start(port: chrome.runtime.Port, meta: VideoMeta, force: boolean) {
+async function start(port: chrome.runtime.Port, kind: ResultKind, meta: VideoMeta, force: boolean) {
   const settings = await loadSettings();
   const provider = providerFor(settings);
   const problem = provider.configProblem(settings);
   if (problem) return send(port, { type: "error", code: "no-key", message: problem });
 
-  const key = cache.summaryKey(meta.videoId, settings.prompt);
+  const inputs = cache.inputsFor(kind, settings);
+  const key = cache.resultKey(kind, meta.videoId, inputs);
   const running = jobs.get(key);
   if (running) {
     running.listeners.add(port);
-    return send(port, { type: "snapshot", text: running.text });
+    send(port, { type: "snapshot", text: running.text });
+    if (running.activity) send(port, { type: "activity", text: running.activity });
+    return;
   }
 
   if (!force) {
-    const hit = await cache.getSummary(meta.videoId, settings.prompt);
-    if (hit) return send(port, { type: "done", summary: hit, fromCache: true });
+    const hit = await cache.getResult(kind, meta.videoId, inputs);
+    if (hit) return send(port, { type: "done", result: hit, fromCache: true });
   }
 
-  const job: Job = { text: "", listeners: new Set([port]), abort: new AbortController() };
+  const job: Job = { kind, text: "", activity: "", listeners: new Set([port]), abort: new AbortController() };
   jobs.set(key, job);
   updateKeepAlive();
   send(port, { type: "snapshot", text: "" });
-  void runJob(key, job, meta);
+  void runJob(key, job, meta, settings);
 }
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== PORT_NAME) return;
   port.onMessage.addListener((msg: PortIn) => {
-    if (msg.type === "start") void start(port, msg.meta, msg.force);
+    if (msg.type === "start") void start(port, msg.kind, msg.meta, msg.force);
     if (msg.type === "stop") {
       for (const job of jobs.values()) if (job.listeners.has(port)) job.abort.abort();
     }
@@ -135,12 +156,18 @@ chrome.runtime.onConnect.addListener((port) => {
 
 async function handle(req: Request): Promise<unknown> {
   switch (req.type) {
-    case "get-summary": {
+    case "get-results": {
       const settings = await loadSettings();
-      const reply: GetSummaryReply = {
-        summary: await cache.getSummary(req.videoId, settings.prompt),
+      const summaryInputs = cache.inputsFor("summary", settings);
+      const checkInputs = cache.inputsFor("check", settings);
+      const runningKind = (["summary", "check"] as const).find((k) =>
+        jobs.has(cache.resultKey(k, req.videoId, k === "summary" ? summaryInputs : checkInputs)),
+      );
+      const reply: GetResultsReply = {
+        summary: await cache.getResult("summary", req.videoId, summaryInputs),
+        check: await cache.getResult("check", req.videoId, checkInputs),
         needsSetup: providerFor(settings).configProblem(settings) !== null,
-        running: jobs.has(cache.summaryKey(req.videoId, settings.prompt)),
+        running: runningKind ?? null,
       };
       return reply;
     }

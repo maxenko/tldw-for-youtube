@@ -1,5 +1,5 @@
 import type { CacheStats, Request } from "../shared/protocol";
-import { ANTHROPIC_MODELS, DEFAULT_PROMPT, loadSettings, saveSettings, type Effort, type Settings } from "../shared/settings";
+import { ANTHROPIC_MODELS, DEFAULT_CHECK_PROMPT, DEFAULT_PROMPT, loadSettings, saveSettings, type Effort, type Settings } from "../shared/settings";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -12,6 +12,9 @@ const customModel = $<HTMLInputElement>("customModel");
 const effort = $<HTMLSelectElement>("effort");
 const prompt = $<HTMLTextAreaElement>("prompt");
 const resetPrompt = $<HTMLButtonElement>("resetPrompt");
+const checkPrompt = $<HTMLTextAreaElement>("checkPrompt");
+const checkWebSearch = $<HTMLInputElement>("checkWebSearch");
+const resetCheckPrompt = $<HTMLButtonElement>("resetCheckPrompt");
 const save = $<HTMLButtonElement>("save");
 const saved = $<HTMLSpanElement>("saved");
 const cacheStats = $<HTMLParagraphElement>("cacheStats");
@@ -35,6 +38,8 @@ function read(base: Settings): Settings {
   return {
     ...base,
     prompt: prompt.value,
+    checkPrompt: checkPrompt.value,
+    checkWebSearch: checkWebSearch.checked,
     anthropic: {
       apiKey: apiKey.value.trim(),
       model: model.value === CUSTOM ? customModel.value.trim() : model.value,
@@ -56,9 +61,12 @@ function formatBytes(n: number) {
 
 async function refreshStats() {
   const s = await ask<CacheStats>({ type: "cache-stats" });
-  cacheStats.textContent = `${s.summaries} summar${s.summaries === 1 ? "y" : "ies"} and ${s.transcripts} transcript${
-    s.transcripts === 1 ? "" : "s"
-  } cached (${formatBytes(s.bytes)} total storage).`;
+  const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+  cacheStats.textContent = `${n(s.summaries, "summary", "summaries")}, ${n(s.checks, "fact-check", "fact-checks")} and ${n(
+    s.transcripts,
+    "transcript",
+    "transcripts",
+  )} cached (${formatBytes(s.bytes)} total storage).`;
 }
 
 async function init() {
@@ -67,6 +75,8 @@ async function init() {
   showModel(current.anthropic.model);
   effort.value = current.anthropic.effort;
   prompt.value = current.prompt;
+  checkPrompt.value = current.checkPrompt;
+  checkWebSearch.checked = current.checkWebSearch;
   void refreshStats();
 
   model.addEventListener("change", () => {
@@ -84,12 +94,17 @@ async function init() {
     prompt.value = DEFAULT_PROMPT;
   });
 
+  resetCheckPrompt.addEventListener("click", () => {
+    checkPrompt.value = DEFAULT_CHECK_PROMPT;
+  });
+
   save.addEventListener("click", async () => {
     current = read(current);
     if (!current.anthropic.model) return flash(saved, "Enter a model id.", "bad");
     await saveSettings(current);
     current = await loadSettings();
     prompt.value = current.prompt; // an emptied prompt falls back to the default
+    checkPrompt.value = current.checkPrompt;
     flash(saved, "Saved.", "ok");
     setTimeout(() => flash(saved, ""), 2000);
   });

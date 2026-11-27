@@ -1,21 +1,25 @@
-// Isolated-world content script on youtube.com: the summary panel. Nothing here runs
-// automatically per video; a summary is generated only when the user clicks Summarize.
-// A cached summary for the current video + prompt is shown straight away, for free.
+// Isolated-world content script on youtube.com: the TL;DW panel. Nothing here runs
+// automatically per video; a summary or fact-check is generated only when the user clicks
+// its button. Cached results for the current video and prompts show straight away, free.
 
 import { renderMarkdown } from "../shared/markdown";
 import {
   BRIDGE_FROM_PAGE,
   BRIDGE_TO_PAGE,
   PORT_NAME,
-  type CachedSummary,
-  type GetSummaryReply,
+  type CachedResult,
+  type GetResultsReply,
   type HarvestResult,
   type PortIn,
   type PortOut,
   type Request,
+  type ResultKind,
   type Transcript,
   type VideoMeta,
 } from "../shared/protocol";
+import { toTimestampedText } from "../shared/transcript";
+import { accuracyBand, percentages, VERDICT_LABELS, VERDICTS, verdictStats } from "../shared/verdicts";
+import { icon, type IconName } from "./icons";
 import { PANEL_CSS } from "./panel.css";
 
 const HOST_ID = "tldw-panel";
@@ -82,16 +86,27 @@ function mountPoint(): Element | null {
   return document.querySelector("ytd-watch-flexy #secondary-inner") ?? document.querySelector("ytd-watch-flexy #secondary");
 }
 
+
 // ---------------------------------------------------------------------------------------
-// The panel
+// The panel: a title that collapses it, and a cluster of icon buttons. Each icon button
+// carries an aria-label (read by screen readers) and the same text as a hover tooltip.
+
+/** What each result kind is called in the UI. */
+const KINDS: Record<ResultKind, { label: string; icon: IconName; busy: string; noun: string }> = {
+  summary: { label: "Summarize: the key takeaways", icon: "summarize", busy: "Summarizing…", noun: "summary" },
+  check: { label: "Verify claims: fact-check what the video says", icon: "check", busy: "Checking claims…", noun: "fact-check" },
+};
 
 type Ui = {
   host: HTMLElement;
   card: HTMLElement;
-  summarize: HTMLButtonElement;
+  actions: Record<ResultKind, HTMLButtonElement>;
+  copyTranscript: HTMLButtonElement;
   stop: HTMLButtonElement;
   status: HTMLElement;
-  summary: HTMLElement;
+  /** The accuracy card above a fact-check. */
+  score: HTMLElement;
+  output: HTMLElement;
   meta: HTMLElement;
 };
 
@@ -100,6 +115,27 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
   return e;
+}
+
+function iconButton(name: IconName, label: string, action: string, onClick: () => void): HTMLButtonElement {
+  const b = el("button", "icon");
+  b.type = "button";
+  b.dataset.action = action;
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  b.append(icon(name));
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+/** Shows a check mark on an icon button for a moment, e.g. after copying. */
+function flashDone(b: HTMLButtonElement, name: IconName, label: string) {
+  b.replaceChildren(icon("done"));
+  b.title = label;
+  setTimeout(() => {
+    b.replaceChildren(icon(name));
+    b.title = b.getAttribute("aria-label") ?? "";
+  }, 1500);
 }
 
 function buildUi(): Ui {
@@ -118,21 +154,32 @@ function buildUi(): Ui {
     card.classList.toggle("collapsed");
     void chrome.storage.local.set({ panelCollapsed: card.classList.contains("collapsed") });
   });
-  const summarize = el("button", "primary", "Summarize");
-  summarize.addEventListener("click", () => void onSummarizeClick());
-  const stop = el("button", undefined, "Stop");
+
+  const actions = {
+    summary: iconButton(KINDS.summary.icon, KINDS.summary.label, "summarize", () => void onActionClick("summary")),
+    check: iconButton(KINDS.check.icon, KINDS.check.label, "verify", () => void onActionClick("check")),
+  };
+  const copyTranscript = iconButton("transcript", "Copy transcript", "copy-transcript", () => void onCopyTranscriptClick());
+  const stop = iconButton("stop", "Stop", "stop", onStopClick);
   stop.hidden = true;
-  stop.addEventListener("click", onStopClick);
-  const gear = el("button", "icon", "⚙");
-  gear.title = "Settings (API key, prompt, model)";
-  gear.addEventListener("click", () => void ask({ type: "open-options" }).catch(() => undefined));
-  header.append(title, summarize, stop, gear);
+  const gear = iconButton("settings", "Settings: API key, prompts, model", "settings", () => {
+    void ask({ type: "open-options" }).catch(() => undefined);
+  });
+  const cluster = el("div", "actions");
+  cluster.setAttribute("role", "toolbar");
+  cluster.setAttribute("aria-label", "TL;DW actions");
+  cluster.append(actions.summary, actions.check, copyTranscript, stop, gear);
+  header.append(title, cluster);
 
   const body = el("div", "body");
   const status = el("div", "status");
-  const summary = el("div", "summary");
+  status.setAttribute("role", "status");
+  const output = el("div", "summary");
   const meta = el("div", "meta");
-  body.append(status, summary, meta);
+  const score = el("div", "score");
+  score.setAttribute("role", "group");
+  score.setAttribute("aria-label", "Accuracy of this video's claims");
+  body.append(status, score, output, meta);
   card.append(header, body);
   root.append(style, card);
 
@@ -140,7 +187,7 @@ function buildUi(): Ui {
     if (r.panelCollapsed) card.classList.add("collapsed");
   });
 
-  return { host, card, summarize, stop, status, summary, meta };
+  return { host, card, actions, copyTranscript, stop, status, score, output, meta };
 }
 
 let ui: Ui | null = null;
@@ -183,8 +230,12 @@ let videoId: string | null = null;
 let port: chrome.runtime.Port | null = null;
 let text = "";
 let renderQueued = false;
-/** The summary currently shown, if any; Summarize then means "regenerate". */
-let shown: CachedSummary | null = null;
+/** Results known for this video, under the current prompts and settings. */
+let results: Record<ResultKind, CachedResult | null> = { summary: null, check: null };
+/** Which result the panel shows (or is generating); null on the idle intro. */
+let view: ResultKind | null = null;
+/** What is running for this panel right now, if anything. */
+let busy: ResultKind | "transcript" | null = null;
 
 function setStatus(msg: string, kind: "plain" | "busy" | "error" = "plain") {
   if (!ui) return;
@@ -198,9 +249,54 @@ function setStatus(msg: string, kind: "plain" | "busy" | "error" = "plain") {
 function renderText() {
   renderQueued = false;
   if (!ui) return;
-  const nearBottom = ui.summary.scrollHeight - ui.summary.scrollTop - ui.summary.clientHeight < 40;
-  ui.summary.replaceChildren(renderMarkdown(text, seek));
-  if (nearBottom) ui.summary.scrollTop = ui.summary.scrollHeight;
+  const out = ui.output;
+  const nearBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+  out.replaceChildren(renderMarkdown(text, seek));
+  if (nearBottom) out.scrollTop = out.scrollHeight;
+  renderScore();
+}
+
+/** Fills the accuracy card from the fact-check on show; empties it for anything else. */
+function renderScore() {
+  if (!ui) return;
+  const card = ui.score;
+  const stats = view === "check" ? verdictStats(text) : null;
+  if (!stats || stats.total === 0) {
+    card.replaceChildren();
+    card.className = "score";
+    return;
+  }
+  card.className = `score band-${accuracyBand(stats.accuracy)}`;
+  const head = el("div", "score-head");
+  if (stats.accuracy === null) {
+    head.append(el("span", "score-word", "No claim could be verified"));
+  } else {
+    const off = 100 - stats.accuracy;
+    head.append(el("span", "score-pct", `${stats.accuracy}%`), el("span", "score-word", "accurate"));
+    if (off > 0) head.append(el("span", "score-off", `${off}% ${stats.counts.unsupported ? "inaccurate or unsupported" : "inaccurate"}`));
+  }
+  const sub = el(
+    "div",
+    "score-sub",
+    `${stats.total} claim${stats.total === 1 ? "" : "s"} checked` +
+      (stats.counts.unverifiable ? `, ${stats.counts.unverifiable} couldn't be verified and ${stats.counts.unverifiable === 1 ? "isn't" : "aren't"} scored` : ""),
+  );
+  const pct = percentages(stats.counts, stats.total);
+  const bar = el("div", "score-bar");
+  bar.setAttribute("aria-hidden", "true");
+  const legend = el("ul", "score-legend");
+  for (const v of VERDICTS) {
+    const n = stats.counts[v];
+    if (!n) continue;
+    const seg = el("span", `seg v-${v}`);
+    seg.style.flexGrow = String(n);
+    seg.title = `${VERDICT_LABELS[v]}: ${n} (${pct[v]}%)`;
+    bar.append(seg);
+    const item = el("li");
+    item.append(el("span", `dot v-${v}`), el("span", undefined, `${VERDICT_LABELS[v]} ${n} · ${pct[v]}%`));
+    legend.append(item);
+  }
+  card.replaceChildren(head, sub, bar, legend);
 }
 
 function queueRender() {
@@ -210,64 +306,96 @@ function queueRender() {
   }
 }
 
-function setBusy(busy: boolean) {
+/** Syncs the header buttons with `busy` and `view`. */
+function updateButtons() {
   if (!ui) return;
-  ui.summarize.hidden = busy;
-  ui.stop.hidden = !busy;
+  for (const kind of ["summary", "check"] as const) {
+    const b = ui.actions[kind];
+    b.disabled = busy !== null;
+    b.setAttribute("aria-pressed", String(view === kind));
+  }
+  ui.copyTranscript.disabled = busy !== null;
+  ui.stop.hidden = busy === null;
 }
 
-function showMeta(s: CachedSummary | null, note?: string) {
+function setBusy(next: typeof busy) {
+  busy = next;
+  updateButtons();
+}
+
+function showMeta(r: CachedResult | null, note?: string) {
   if (!ui) return;
   ui.meta.replaceChildren();
-  if (!s) return;
-  const when = new Date(s.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  const info = el("span", "info", `${note ? note + " · " : ""}${s.model} · ${when}`);
+  if (!r) return;
+  const kind = r.kind ?? "summary";
+  const when = new Date(r.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const parts = [note, kind === "check" ? (r.webSearch ? "Fact-check with web search" : "Fact-check, no web search") : undefined, r.model, when];
+  const info = el("span", "info", parts.filter(Boolean).join(" · "));
   info.title = info.textContent ?? "";
   ui.meta.append(info);
+
+  const regenerate = el("button", undefined, "Regenerate");
+  regenerate.type = "button";
+  regenerate.dataset.action = "regenerate";
+  regenerate.title = `Write a new ${KINDS[kind].noun} (calls the API again)`;
+  regenerate.addEventListener("click", () => void run(kind, true));
   const copy = el("button", undefined, "Copy");
+  copy.type = "button";
+  copy.dataset.action = "copy";
+  copy.title = `Copy this ${KINDS[kind].noun}`;
   copy.addEventListener("click", () => {
-    void navigator.clipboard.writeText(s.text).then(() => {
+    void navigator.clipboard.writeText(r.text).then(() => {
       copy.textContent = "Copied";
       setTimeout(() => (copy.textContent = "Copy"), 1500);
     });
   });
-  ui.meta.append(copy);
+  ui.meta.append(regenerate, copy);
 }
 
 function showIdle(needsSetup: boolean) {
   if (!ui) return;
   text = "";
-  shown = null;
-  ui.summary.replaceChildren();
+  view = null;
+  ui.output.replaceChildren();
+  renderScore();
   showMeta(null);
-  setBusy(false);
-  ui.summarize.textContent = "Summarize";
+  setBusy(null);
   if (needsSetup) {
-    setStatus("Welcome! Add your Anthropic API key in settings (⚙) to start summarizing.");
+    setStatus("Welcome! Add your Anthropic API key in settings (the gear button) to start.");
   } else {
     setStatus("");
-    ui.summary.append(el("p", "intro", "Click Summarize to get the key takeaways of this video, using your prompt from settings."));
+    ui.output.append(
+      el(
+        "p",
+        "intro",
+        "Summarize for the key takeaways, or Verify claims to fact-check what the video says. Nothing is sent until you click one.",
+      ),
+    );
   }
 }
 
-function showSummary(s: CachedSummary, fromCache: boolean) {
+function showResult(r: CachedResult, fromCache: boolean) {
   if (!ui) return;
-  text = s.text;
-  shown = s;
+  const kind = r.kind ?? "summary";
+  results[kind] = r;
+  view = kind;
+  text = r.text;
   renderText();
-  // A summary opened from the cache starts at the top; one that just streamed in stays where
+  // A result opened from the cache starts at the top; one that just streamed in stays where
   // the reader followed it.
-  if (fromCache) ui.summary.scrollTop = 0;
-  setBusy(false);
-  ui.summarize.textContent = "Regenerate";
-  setStatus(s.stopReason === "max_tokens" ? "The summary hit the length limit and was cut short." : "");
-  showMeta(s, fromCache ? "Cached" : undefined);
+  if (fromCache) ui.output.scrollTop = 0;
+  setBusy(null);
+  setStatus(r.stopReason === "max_tokens" ? `The ${KINDS[kind].noun} hit the length limit and was cut short.` : "");
+  showMeta(r, fromCache ? "Cached" : undefined);
 }
 
 function showError(message: string) {
-  setBusy(false);
-  if (ui) ui.summarize.textContent = text ? "Regenerate" : "Try again";
+  setBusy(null);
   setStatus(message, "error");
+}
+
+function errorText(e: unknown): string {
+  return e instanceof ContextGone ? "The extension was updated. Reload this page." : String(e);
 }
 
 function closePort() {
@@ -278,26 +406,29 @@ function closePort() {
   }
 }
 
-async function ensureTranscript(id: string, mySession: number): Promise<boolean> {
+/** The video's transcript: from the cache, or read from the page (and cached). */
+async function loadTranscript(id: string, mySession: number): Promise<Transcript | null> {
   const cached = await ask<Transcript | null>({ type: "get-transcript", videoId: id });
-  if (cached && cached.segments.length) return true;
+  if (cached && cached.segments.length) return cached;
   setStatus("Reading transcript…", "busy");
   const result = await harvestFromPage(id);
-  if (mySession !== session) return false;
+  if (mySession !== session) return null;
   if (!result.ok) {
     showError(result.reason === "no-transcript" ? "No transcript available for this video." : result.detail);
-    return false;
+    return null;
   }
-  await ask({ type: "put-transcript", transcript: { videoId: id, segments: result.segments, fetchedAt: Date.now() } });
-  return true;
+  const transcript: Transcript = { videoId: id, segments: result.segments, fetchedAt: Date.now() };
+  await ask({ type: "put-transcript", transcript });
+  return transcript;
 }
 
-function attach(meta: VideoMeta, force: boolean, mySession: number) {
+function attach(kind: ResultKind, meta: VideoMeta, force: boolean, mySession: number) {
   closePort();
   const p = chrome.runtime.connect({ name: PORT_NAME });
   port = p;
-  setBusy(true);
-  setStatus("Summarizing…", "busy");
+  view = kind;
+  setBusy(kind);
+  setStatus(KINDS[kind].busy, "busy");
   p.onMessage.addListener((msg: PortOut) => {
     if (mySession !== session || port !== p) return;
     switch (msg.type) {
@@ -310,16 +441,18 @@ function attach(meta: VideoMeta, force: boolean, mySession: number) {
         text += msg.text;
         queueRender();
         break;
+      case "activity":
+        setStatus(msg.text, "busy");
+        break;
       case "done":
         closePort();
-        showSummary(msg.summary, msg.fromCache);
+        showResult(msg.result, msg.fromCache);
         break;
       case "error":
         closePort();
         if (msg.code === "aborted") {
-          setBusy(false);
+          setBusy(null);
           setStatus("Stopped. Nothing was cached.");
-          if (ui) ui.summarize.textContent = "Summarize";
         } else {
           showError(msg.message);
         }
@@ -332,25 +465,69 @@ function attach(meta: VideoMeta, force: boolean, mySession: number) {
       if (mySession === session) showError("Lost connection to the extension. Try again.");
     }
   });
-  const start: PortIn = { type: "start", meta, force };
+  const start: PortIn = { type: "start", kind, meta, force };
   p.postMessage(start);
 }
 
-async function onSummarizeClick() {
+/** Generates a result of this kind; with `force`, even if one is cached. */
+async function run(kind: ResultKind, force: boolean) {
   const id = videoId;
-  if (!id || !ui) return;
+  if (!id || !ui || busy) return;
   const mySession = session;
-  const force = shown !== null;
-  setBusy(true);
-  ui.summary.replaceChildren();
+  view = kind;
+  setBusy(kind);
+  text = "";
+  ui.output.replaceChildren();
+  renderScore();
   showMeta(null);
   try {
-    if (!(await ensureTranscript(id, mySession))) return;
+    if (!(await loadTranscript(id, mySession))) return;
     if (mySession !== session) return;
-    attach(readMeta(id), force, mySession);
+    attach(kind, readMeta(id), force, mySession);
   } catch (e) {
+    if (mySession === session) showError(errorText(e));
+  }
+}
+
+/** A Summarize or Verify claims click: show that result if there is one, else make it. */
+async function onActionClick(kind: ResultKind) {
+  if (busy) return;
+  const have = results[kind];
+  if (have) {
+    if (view !== kind) showResult(have, true);
+    return;
+  }
+  await run(kind, false);
+}
+
+async function onCopyTranscriptClick() {
+  const id = videoId;
+  if (!id || !ui || busy) return;
+  const mySession = session;
+  const button = ui.copyTranscript;
+  setBusy("transcript");
+  try {
+    const cachedBefore = await ask<Transcript | null>({ type: "get-transcript", videoId: id });
+    const transcript = cachedBefore?.segments.length ? cachedBefore : await loadTranscript(id, mySession);
     if (mySession !== session) return;
-    showError(e instanceof ContextGone ? "The extension was updated. Reload this page." : String(e));
+    if (!transcript) return; // loadTranscript has said why
+    setBusy(null);
+    const meta = readMeta(id);
+    const body = `${meta.title}\nhttps://www.youtube.com/watch?v=${id}\n\n${toTimestampedText(transcript.segments)}\n`;
+    try {
+      await navigator.clipboard.writeText(body);
+      if (!cachedBefore?.segments.length) setStatus(""); // clears "Reading transcript…"
+      flashDone(button, "transcript", "Transcript copied");
+    } catch {
+      // The browser only lets a page write the clipboard shortly after a click. Reading a
+      // long transcript can take longer than that; the transcript is cached now, so a
+      // second click copies at once.
+      setStatus("Transcript ready. Click Copy transcript again to copy it.");
+    }
+  } catch (e) {
+    if (mySession === session) showError(errorText(e));
+  } finally {
+    if (mySession === session && busy === "transcript") setBusy(null);
   }
 }
 
@@ -373,6 +550,8 @@ async function onNavigate(force = false) {
   const mySession = session;
   closePort();
   videoId = id;
+  results = { summary: null, check: null };
+  busy = null;
   if (!id) {
     if (ui) ui.host.style.display = "none";
     return;
@@ -384,13 +563,15 @@ async function onNavigate(force = false) {
   }
   if (!ui) return;
   try {
-    const reply = await ask<GetSummaryReply>({ type: "get-summary", videoId: id });
+    const reply = await ask<GetResultsReply>({ type: "get-results", videoId: id });
     if (mySession !== session) return;
-    if (reply.running) attach(readMeta(id), false, mySession);
-    else if (reply.summary) showSummary(reply.summary, true);
+    results = { summary: reply.summary, check: reply.check };
+    if (reply.running) attach(reply.running, readMeta(id), false, mySession);
+    else if (reply.summary) showResult(reply.summary, true);
+    else if (reply.check) showResult(reply.check, true);
     else showIdle(reply.needsSetup);
   } catch (e) {
-    if (mySession === session) showError(e instanceof ContextGone ? "The extension was updated. Reload this page." : String(e));
+    if (mySession === session) showError(errorText(e));
   }
 }
 
@@ -400,7 +581,7 @@ window.addEventListener("popstate", () => void onNavigate());
 void onNavigate();
 
 // When settings change (new key, new prompt), refresh what the panel shows for this video,
-// unless a summary is streaming in right now.
+// unless something is streaming in right now.
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.settings && !port && videoId) void onNavigate(true);
 });

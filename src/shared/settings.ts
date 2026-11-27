@@ -14,7 +14,12 @@ export interface AnthropicSettings {
 
 export interface Settings {
   provider: ProviderId;
+  /** Instructions for summaries. */
   prompt: string;
+  /** Instructions for fact-checks (the Verify claims button). */
+  checkPrompt: string;
+  /** Let fact-checks search the web. Costs more per check, but can cite sources. */
+  checkWebSearch: boolean;
   anthropic: AnthropicSettings;
 }
 
@@ -36,6 +41,23 @@ Format:
 - If the video makes a claim without backing it up, or is mainly selling something, say so in one line.
 - Be as short as the content allows. A thin video gets a short summary.`;
 
+export const DEFAULT_CHECK_PROMPT = `Fact-check this video: tell me which of its claims hold up, so I know what to trust before I act on it or repeat it.
+
+Pick the claims that matter: facts, numbers, predictions and advice a viewer might act on or pass along. Skip small talk, obvious facts and plain opinions, unless an opinion is presented as established fact.
+
+For each claim, give a verdict:
+- **Accurate**: supported by reliable evidence.
+- **Misleading**: true in part, but missing context, cherry-picked or overstated.
+- **False**: contradicted by reliable evidence.
+- **Unsupported**: stated without evidence, and I can't find any either way.
+- **Can't verify**: too recent, too specific or too private to check.
+
+Format:
+- Start with one or two sentences on how reliable the video is overall.
+- Then list the claims, most consequential first, as bullet points: the verdict in bold, the claim in a few words, its [m:ss] timestamp, then the reason in one or two sentences, with the correct figure or fact where the video got it wrong.
+- After the claims, name any conflicts of interest (selling something, sponsored, talking up their own holdings) and any reasoning that doesn't follow from the evidence.
+- If the video holds up, say so briefly rather than inventing problems.`;
+
 export const ANTHROPIC_MODELS: { id: string; label: string }[] = [
   { id: "claude-opus-5-5", label: "Claude Opus 5.5 (default)" },
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
@@ -46,6 +68,8 @@ export const ANTHROPIC_MODELS: { id: string; label: string }[] = [
 export const DEFAULT_SETTINGS: Settings = {
   provider: "anthropic",
   prompt: DEFAULT_PROMPT,
+  checkPrompt: DEFAULT_CHECK_PROMPT,
+  checkWebSearch: true,
   anthropic: {
     apiKey: "",
     model: "claude-opus-5-5",
@@ -63,6 +87,8 @@ export function normalizeSettings(raw: unknown): Settings {
   return {
     provider: "anthropic",
     prompt: typeof r.prompt === "string" && r.prompt.trim() ? r.prompt : DEFAULT_PROMPT,
+    checkPrompt: typeof r.checkPrompt === "string" && r.checkPrompt.trim() ? r.checkPrompt : DEFAULT_CHECK_PROMPT,
+    checkWebSearch: typeof r.checkWebSearch === "boolean" ? r.checkWebSearch : true,
     anthropic: {
       apiKey: typeof a.apiKey === "string" ? a.apiKey.trim() : "",
       model: typeof a.model === "string" && a.model.trim() ? a.model.trim() : DEFAULT_SETTINGS.anthropic.model,

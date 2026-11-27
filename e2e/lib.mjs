@@ -43,6 +43,9 @@ export async function setSettings(sw, overrides = {}) {
   );
 }
 
+/** The web page the mocked web search finds and cites. */
+export const E2E_SOURCE = { url: "https://example.org/e2e-source", title: "E2E source page" };
+
 /** Serves a streamed Messages API reply. `reply(body)` returns the Markdown to stream. */
 export async function mockClaude(ctx, reply) {
   const calls = [];
@@ -52,14 +55,36 @@ export async function mockClaude(ctx, reply) {
     const body = req.postDataJSON();
     calls.push({ url: req.url(), headers: req.headers(), body });
     const text = reply(body);
+    // A request that may search the web gets one search, its result, and a citation on the
+    // text, the way the API streams them.
+    const search = (body.tools ?? []).some((t) => t.name === "web_search");
+    const at = search ? 2 : 0;
     const stream =
       ev("message_start", {
         type: "message_start",
         message: { id: "msg_e2e", type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } },
       }) +
-      ev("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }) +
-      text.match(/.{1,16}/gs).map((c) => ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: c } })).join("") +
-      ev("content_block_stop", { type: "content_block_stop", index: 0 }) +
+      (search
+        ? ev("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "server_tool_use", id: "srvtoolu_e2e", name: "web_search", input: {} } }) +
+          ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({ query: "e2e claim check" }) } }) +
+          ev("content_block_stop", { type: "content_block_stop", index: 0 }) +
+          ev("content_block_start", {
+            type: "content_block_start",
+            index: 1,
+            content_block: { type: "web_search_tool_result", tool_use_id: "srvtoolu_e2e", content: [{ type: "web_search_result", url: E2E_SOURCE.url, title: E2E_SOURCE.title, encrypted_content: "x", page_age: null }] },
+          }) +
+          ev("content_block_stop", { type: "content_block_stop", index: 1 })
+        : "") +
+      ev("content_block_start", { type: "content_block_start", index: at, content_block: { type: "text", text: "" } }) +
+      text.match(/.{1,16}/gs).map((c) => ev("content_block_delta", { type: "content_block_delta", index: at, delta: { type: "text_delta", text: c } })).join("") +
+      (search
+        ? ev("content_block_delta", {
+            type: "content_block_delta",
+            index: at,
+            delta: { type: "citations_delta", citation: { type: "web_search_result_location", url: E2E_SOURCE.url, title: E2E_SOURCE.title, cited_text: "x", encrypted_index: "x" } },
+          })
+        : "") +
+      ev("content_block_stop", { type: "content_block_stop", index: at }) +
       ev("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 50 } }) +
       ev("message_stop", { type: "message_stop" });
     await route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: stream });
@@ -108,10 +133,15 @@ export function panel(page) {
   const root = page.locator("#tldw-panel");
   return {
     root,
-    button: root.locator("header button.primary"),
+    summarize: root.locator('header button[data-action="summarize"]'),
+    verify: root.locator('header button[data-action="verify"]'),
+    copyTranscript: root.locator('header button[data-action="copy-transcript"]'),
+    headerButtons: root.locator("header button"),
     status: root.locator(".status"),
     summary: root.locator(".summary"),
     meta: root.locator(".meta"),
+    copy: root.locator('.meta button[data-action="copy"]'),
+    regenerate: root.locator('.meta button[data-action="regenerate"]'),
   };
 }
 

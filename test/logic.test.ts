@@ -1,8 +1,48 @@
 import { describe, expect, it } from "vitest";
 import { parseInline, parseMarkdown } from "../src/shared/markdown";
-import { buildUserMessage } from "../src/shared/prompt";
-import { DEFAULT_PROMPT, normalizeSettings } from "../src/shared/settings";
+import { buildUserMessage, checkSystemPrompt, sourcesMarkdown } from "../src/shared/prompt";
+import { DEFAULT_CHECK_PROMPT, DEFAULT_PROMPT, normalizeSettings } from "../src/shared/settings";
 import { hashString, secondsToStamp, stampToSeconds, toTimestampedText } from "../src/shared/transcript";
+import { accuracyBand, percentages, verdictStats } from "../src/shared/verdicts";
+
+describe("verdict stats", () => {
+  const report = [
+    "Mostly reliable, with one big error.",
+    "",
+    "- **Accurate**: revenue grew 40% [1:10]",
+    "- **Accurate:** the launch date [2:00]",
+    "1. **False** — the market share figure [3:00]",
+    "- **Misleading**: growth will continue [4:00]",
+    "  - **Accurate** nested detail is still a claim line",
+    "- **Can’t verify**: private numbers [5:00]",
+    "- **Sponsored** segment, not a verdict",
+    "Plain **Accurate** in a paragraph is not counted",
+  ].join("\n");
+
+  it("counts bold verdicts that lead list items, in any wording the prompt allows", () => {
+    const s = verdictStats(report);
+    expect(s.counts).toEqual({ accurate: 3, misleading: 1, false: 1, unsupported: 0, unverifiable: 1 });
+    expect(s.total).toBe(6);
+    expect(s.judged).toBe(5);
+    expect(s.accuracy).toBe(60);
+  });
+  it("has no score when nothing could be judged", () => {
+    expect(verdictStats("- **Can't verify**: x").accuracy).toBeNull();
+    expect(verdictStats("no claims here").total).toBe(0);
+  });
+  it("splits percentages to exactly 100", () => {
+    const p = percentages({ accurate: 1, misleading: 1, false: 1, unsupported: 0, unverifiable: 0 }, 3);
+    expect(p.accurate + p.misleading + p.false).toBe(100);
+    expect(Object.values(p).every((n) => n === 0 || n === 33 || n === 34)).toBe(true);
+  });
+  it("is green only at 100%", () => {
+    expect(accuracyBand(100)).toBe("good");
+    expect(accuracyBand(99)).toBe("mixed");
+    expect(accuracyBand(70)).toBe("mixed");
+    expect(accuracyBand(69)).toBe("poor");
+    expect(accuracyBand(null)).toBe("none");
+  });
+});
 
 describe("timestamps", () => {
   it("parses m:ss and h:mm:ss", () => {
@@ -76,6 +116,16 @@ describe("markdown", () => {
   it("does not treat snake_case as italics", () => {
     expect(parseInline("snake_case_name")).toEqual([{ type: "text", text: "snake_case_name" }]);
   });
+  it("parses http(s) links, and nothing else as a link", () => {
+    expect(parseInline("see [Reuters](https://reuters.com/a_b) [0:10]")).toEqual([
+      { type: "text", text: "see " },
+      { type: "link", href: "https://reuters.com/a_b", children: [{ type: "text", text: "Reuters" }] },
+      { type: "text", text: " " },
+      { type: "time", label: "0:10", seconds: 10 },
+    ]);
+    expect(parseInline("[x](javascript:alert(1))")).toEqual([{ type: "text", text: "[x](javascript:alert(1))" }]);
+    expect(parseInline("[x](/watch?v=1)")).toEqual([{ type: "text", text: "[x](/watch?v=1)" }]);
+  });
   it("parses blocks", () => {
     const blocks = parseMarkdown("## Summary\nOne line\nsame para\n\n- a\n  - b\n1. c\n\n---\n> q");
     expect(blocks.map((b) => b.type)).toEqual(["heading", "para", "list", "list", "rule", "quote"]);
@@ -90,6 +140,12 @@ describe("settings", () => {
     expect(s.prompt).toBe(DEFAULT_PROMPT);
     expect(s.anthropic.model).toBe("claude-opus-5-5");
     expect(s.anthropic.effort).toBe("medium");
+    expect(s.checkPrompt).toBe(DEFAULT_CHECK_PROMPT);
+    expect(s.checkWebSearch).toBe(true);
+  });
+  it("keeps web search off once turned off", () => {
+    expect(normalizeSettings({ checkWebSearch: false }).checkWebSearch).toBe(false);
+    expect(normalizeSettings({ checkWebSearch: "no" }).checkWebSearch).toBe(true);
   });
   it("keeps valid values and fixes bad ones", () => {
     const s = normalizeSettings({ prompt: "  ", anthropic: { apiKey: " k ", model: "x", effort: "bogus" } });
@@ -103,5 +159,24 @@ describe("prompt", () => {
     const msg = buildUserMessage({ videoId: "v", title: "T", channel: "C" }, "[0:00] hi", "Do it");
     expect(msg.indexOf("[0:00] hi")).toBeLessThan(msg.indexOf("Do it"));
     expect(msg).toContain("<title>T</title>");
+  });
+});
+
+describe("fact-check", () => {
+  it("tells the model whether it can search", () => {
+    expect(checkSystemPrompt(true)).toContain("You can search the web");
+    expect(checkSystemPrompt(false)).toContain("cannot search the web");
+  });
+  it("lists each cited page once, as links", () => {
+    const md = sourcesMarkdown([
+      { url: "https://a.org/x", title: "A [report]" },
+      { url: "https://a.org/x", title: "A again" },
+      { url: "https://b.org/(y)", title: null },
+      { url: "ftp://c.org/z", title: "C" },
+    ]);
+    expect(md).toBe("\n\n### Sources\n- [A report](https://a.org/x)\n- [b.org](https://b.org/(y%29)\n");
+    expect(sourcesMarkdown([])).toBe("");
+    const blocks = parseMarkdown(md);
+    expect(blocks.map((b) => b.type)).toEqual(["heading", "list"]);
   });
 });

@@ -50,8 +50,8 @@ for (const theme of dump ? ["dark"] : ["dark", "light"]) {
   await openVideo(page, VIDEO);
   const ui = panel(page);
   await page.waitForTimeout(2500);
-  await ui.button.click();
-  await ui.meta.locator("button").waitFor({ timeout: 120000 });
+  await ui.summarize.click();
+  await ui.copy.waitFor({ timeout: 120000 });
 
   if (dump) {
     const t = (await cachedTranscripts(sw)).find((x) => x.videoId === VIDEO);
@@ -62,7 +62,7 @@ for (const theme of dump ? ["dark"] : ["dark", "light"]) {
 
   // Reload so the summary shows from its first line, as it does when reopened from cache.
   await page.reload({ waitUntil: "domcontentloaded" });
-  await ui.meta.locator("button").waitFor({ timeout: 30000 });
+  await ui.copy.waitFor({ timeout: 30000 });
   await page.mouse.move(0, 999);
   await page.waitForTimeout(800);
   const raw = path.join(workDir, `panel-${theme}-raw.png`);

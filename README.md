@@ -6,11 +6,16 @@ your own prompt. Every point links to its moment in the video.
 
 ![The TL;DW panel next to a YouTube video](docs/store/panel-dark.png)
 
-- **On request only.** Nothing is read or sent until you click Summarize.
+- **On request only.** Nothing is read or sent until you click Summarize or Verify claims.
 - **Written to your prompt.** The default adapts to the kind of video: for a stock video you
   get the tickers, theses, price targets and risks; for a tutorial, the steps; for a story,
   what happened and the lessons. Change it to anything.
-- **Cached.** Reopening a video you've summarized shows the summary instantly, for free.
+- **Verify claims.** A fact-check of what the video says: each claim that matters rated
+  Accurate, Misleading, False, Unsupported or Can't verify, with the reason and the sources
+  Claude found on the web. A card on top scores the video ("68% accurate"), green only when
+  every claim holds up. Web search can be turned off to save money.
+- **Copy transcript.** The whole timestamped transcript to your clipboard, free.
+- **Cached.** Reopening a video you've summarized or fact-checked shows it instantly, for free.
 - **Clickable timestamps.** `[12:34]` in a summary jumps the video there.
 - **Your key, your browser.** No account, no server, no tracking. The API key stays in your
   browser and goes only to Anthropic ([privacy policy](PRIVACY.md)).
@@ -42,9 +47,19 @@ A summary of a one-hour video costs about $0.05 with Claude Opus 5.5, under a ce
 ## Use
 
 Open any YouTube video. The **TL;DW** card sits at the top of the right-hand column, above the
-recommendations (in a narrow window or theater mode, it's below the video). Click
-**Summarize**. Click **⚙** for settings: API key, model, effort, and the summary prompt.
-Videos without captions can't be summarized; the panel says so.
+recommendations (in a narrow window or theater mode, it's below the video). Its buttons
+(hover one to see what it does):
+
+| Button | What it does | Cost |
+|---|---|---|
+| Summarize (page icon) | The key takeaways, written to your summary prompt | One request |
+| Verify claims (checklist icon) | A fact-check of the video's claims, with sources | One request plus up to 8 web searches; several times a summary |
+| Copy transcript (copy icon) | Copies the timestamped transcript | Free |
+| Settings (gear) | API key, model, effort, both prompts, web search on or off | |
+
+Once a video has a summary and a fact-check, their buttons switch between them for free;
+**Regenerate** under the result asks for a new one. Videos without captions can't be
+summarized; the panel says so.
 
 ## How it works
 
