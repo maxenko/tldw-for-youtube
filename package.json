@@ -1,6 +1,6 @@
 {
   "name": "tldw-for-youtube",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "TL;DW for YouTube: a Brave/Chrome extension that summarizes YouTube videos from their transcripts with Claude, on request",
   "license": "MIT",
