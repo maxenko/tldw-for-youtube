@@ -35,7 +35,7 @@ Too long; didn't watch. Summarize any YouTube video from its transcript with Cla
 **Description:**
 
 ```
-TL;DW (too long; didn't watch) gives you the Cliffs Notes of any YouTube video.
+TL;DW (too long; didn't watch) gives you the takeaways of any YouTube video, in a minute.
 
 Open a video, click Summarize in the TL;DW panel, and read the takeaways in a minute instead of watching for an hour. Each point links to its moment in the video: click the timestamp and the video jumps there.
 

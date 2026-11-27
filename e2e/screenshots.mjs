@@ -18,7 +18,7 @@ const summaryMd = fs.readFileSync("e2e/screenshot-summary.md", "utf8");
 const dump = process.argv.includes("--dump");
 
 const SHOTS = {
-  dark: { title: "Cliffs Notes for any YouTube video", sub: "Click Summarize and read the takeaways in a minute, written to your own prompt." },
+  dark: { title: "The takeaways of any YouTube video, in a minute", sub: "Click Summarize and Claude writes them to your own prompt: tickers and targets for a stock video, steps for a tutorial." },
   light: { title: "Every point links to its moment", sub: "Click a timestamp to jump the video there. Summaries are cached, so going back is free." },
 };
 

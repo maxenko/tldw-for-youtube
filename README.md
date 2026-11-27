@@ -1,8 +1,8 @@
 # TL;DW for YouTube
 
-**Too long; didn't watch.** A Brave / Chrome extension that gives you the Cliffs Notes of any
-YouTube video. Click **Summarize** next to the video and read the takeaways in a minute,
-written by Claude to your own prompt. Every point links to its moment in the video.
+**Too long; didn't watch.** A Brave / Chrome extension that gives you the takeaways of any
+YouTube video in a minute. Click **Summarize** next to the video and Claude writes them to
+your own prompt. Every point links to its moment in the video.
 
 ![The TL;DW panel next to a YouTube video](docs/store/panel-dark.png)
 
