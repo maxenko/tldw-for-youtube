@@ -2,6 +2,8 @@
 // service worker. One-shot requests go through chrome.runtime.sendMessage; a summary
 // streams over a long-lived port named PORT_NAME, as does a fact-check.
 
+import type { ModelOption } from "./models";
+
 export interface Segment {
   /** Panel stamp as shown, e.g. "1:02:03" or "4:05". */
   t: string;
@@ -55,7 +57,19 @@ export type Request =
   | { type: "cache-stats" }
   | { type: "clear-cache" }
   | { type: "open-options" }
-  | { type: "test-provider" };
+  | { type: "test-provider" }
+  /** The models to offer; from the provider's API when possible. */
+  /**
+   * The models to offer; from the provider's API when possible. With `cachedOnly`, no
+   * request is made (the panel: browsing YouTube must send nothing).
+   */
+  | { type: "list-models"; refresh?: boolean; cachedOnly?: boolean };
+
+export type ListModelsReply = {
+  models: ModelOption[];
+  /** False when this is the built-in list (no key yet, or the API couldn't be reached). */
+  fromApi: boolean;
+};
 
 export type GetResultsReply = {
   /** Cached results for this video under the current prompts and settings. */

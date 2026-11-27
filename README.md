@@ -42,7 +42,8 @@ The settings page opens by itself. Paste an Anthropic API key and press **Test**
 2. When asked where your code runs, choose **Somewhere else — use an API key**.
 3. Add a few dollars of credit under **Settings → Billing**.
 
-A summary of a one-hour video costs about $0.05 with Claude Opus 5.5, under a cent with Haiku 5.5.
+A summary of a one-hour video costs about $0.04 with Claude Sonnet 5.5 (the default), about
+twice that with Opus 5.5, under a cent with Haiku 5.5.
 
 ## Use
 
@@ -57,9 +58,11 @@ recommendations (in a narrow window or theater mode, it's below the video). Its 
 | Copy transcript (copy icon) | Copies the timestamped transcript | Free |
 | Settings (gear) | API key, model, effort, both prompts, web search on or off | |
 
-Once a video has a summary and a fact-check, their buttons switch between them for free;
-**Regenerate** under the result asks for a new one. Videos without captions can't be
-summarized; the panel says so.
+Once a video has a summary and a fact-check, their buttons switch between them for free.
+Each result starts with a card naming the model that wrote it; pick another model there and
+click **Re-run** to write it again with that one (which also becomes your default). The
+model list comes from Anthropic with your key, so new models appear on their own. Videos
+without captions can't be summarized; the panel says so.
 
 ## How it works
 

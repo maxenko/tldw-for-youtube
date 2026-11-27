@@ -4,6 +4,33 @@ import { buildUserMessage, checkSystemPrompt, sourcesMarkdown } from "../src/sha
 import { DEFAULT_CHECK_PROMPT, DEFAULT_PROMPT, normalizeSettings } from "../src/shared/settings";
 import { hashString, secondsToStamp, stampToSeconds, toTimestampedText } from "../src/shared/transcript";
 import { accuracyBand, percentages, verdictStats } from "../src/shared/verdicts";
+import { panelChoices, shortLabel, sortModels, type ModelOption } from "../src/shared/models";
+
+describe("models", () => {
+  const m = (id: string, line: string | null, createdAt: number): ModelOption => ({
+    id,
+    label: `Claude ${id}`,
+    line,
+    createdAt,
+    webSearch: true,
+    effort: true,
+  });
+  const list = [m("sonnet-old", "sonnet", 1), m("opus-new", "opus", 5), m("sonnet-new", "sonnet", 9), m("haiku", "haiku", 3), m("odd", null, 7)];
+
+  it("offers the newest of each line, cheapest first", () => {
+    expect(panelChoices(list, "sonnet-new").map((x) => x.id)).toEqual(["haiku", "sonnet-new", "opus-new"]);
+  });
+  it("keeps the current model in the menu even when it isn't the newest", () => {
+    expect(panelChoices(list, "sonnet-old").map((x) => x.id)).toEqual(["haiku", "sonnet-new", "opus-new", "sonnet-old"]);
+    expect(panelChoices(list, "custom-id").at(-1)?.label).toBe("custom-id");
+  });
+  it("sorts the full list by line, newest first, unknown lines last", () => {
+    expect(sortModels(list).map((x) => x.id)).toEqual(["haiku", "sonnet-new", "sonnet-old", "opus-new", "odd"]);
+  });
+  it("shortens display names", () => {
+    expect(shortLabel("Claude Sonnet 5.5")).toBe("Sonnet 5.5");
+  });
+});
 
 describe("verdict stats", () => {
   const report = [
@@ -138,7 +165,7 @@ describe("settings", () => {
   it("fills defaults from nothing", () => {
     const s = normalizeSettings(undefined);
     expect(s.prompt).toBe(DEFAULT_PROMPT);
-    expect(s.anthropic.model).toBe("claude-opus-5-5");
+    expect(s.anthropic.model).toBe("claude-sonnet-5-5");
     expect(s.anthropic.effort).toBe("medium");
     expect(s.checkPrompt).toBe(DEFAULT_CHECK_PROMPT);
     expect(s.checkWebSearch).toBe(true);

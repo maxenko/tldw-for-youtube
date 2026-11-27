@@ -1,3 +1,5 @@
+import { DEFAULT_MODEL } from "./models";
+
 // User settings, persisted in chrome.storage.local (never synced: the API key stays on
 // this machine). Provider-specific settings live under their own key so adding OpenAI,
 // a local Ollama server, etc. later is a new entry, not a schema change.
@@ -58,13 +60,6 @@ Format:
 - After the claims, name any conflicts of interest (selling something, sponsored, talking up their own holdings) and any reasoning that doesn't follow from the evidence.
 - If the video holds up, say so briefly rather than inventing problems.`;
 
-export const ANTHROPIC_MODELS: { id: string; label: string }[] = [
-  { id: "claude-opus-5-5", label: "Claude Opus 5.5 (default)" },
-  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
-  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (cheapest)" },
-  { id: "claude-fable-5-2", label: "Claude Fable 5.2 (most capable, priciest)" },
-];
-
 export const DEFAULT_SETTINGS: Settings = {
   provider: "anthropic",
   prompt: DEFAULT_PROMPT,
@@ -72,7 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   checkWebSearch: true,
   anthropic: {
     apiKey: "",
-    model: "claude-opus-5-5",
+    model: DEFAULT_MODEL,
     effort: "medium",
   },
 };

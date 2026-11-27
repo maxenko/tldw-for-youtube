@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { ModelOption } from "../shared/models";
 import type { Source } from "../shared/prompt";
 import type { Settings } from "../shared/settings";
 import { ProviderError, type Provider, type SummarizeInput, type SummarizeResult } from "./types";
@@ -53,26 +54,32 @@ export const anthropicProvider: Provider = {
     return settings.anthropic.model;
   },
 
-  async summarize({ system, user, settings, signal, onText, webSearch, onActivity }: SummarizeInput): Promise<SummarizeResult> {
+  async summarize({ system, user, settings, signal, onText, webSearch, onActivity, modelInfo }: SummarizeInput): Promise<SummarizeResult> {
     try {
       const api = client(settings);
       const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: user }];
       const sources: Source[] = [];
+      // Haiku takes the basic web search tool; the newer one (with dynamic filtering) is
+      // for the larger models. Haiku also has no server-side refusal fallback.
+      const isHaiku = modelInfo?.line === "haiku";
+      const searchTool = isHaiku
+        ? { type: "web_search_20250305" as const, name: "web_search" as const, max_uses: MAX_SEARCHES }
+        : { type: "web_search_20260209" as const, name: "web_search" as const, max_uses: MAX_SEARCHES };
       // Web search runs a server-side loop that can stop with pause_turn; sending the
       // turn back resumes it. Capped, so a runaway loop can't keep spending.
       for (let turn = 0; ; turn++) {
         const stream = api.beta.messages.stream(
           {
             model: settings.anthropic.model,
-            max_tokens: 64000,
+            max_tokens: modelInfo?.maxTokens ? Math.min(64000, modelInfo.maxTokens) : 64000,
             system,
             messages,
-            output_config: { effort: settings.anthropic.effort },
-            ...(webSearch ? { tools: [{ type: "web_search_20260209" as const, name: "web_search" as const, max_uses: MAX_SEARCHES }] } : {}),
+            // Effort only where the model takes it; an older model would reject it.
+            ...(modelInfo?.effort === false ? {} : { output_config: { effort: settings.anthropic.effort } }),
+            ...(webSearch ? { tools: [searchTool] } : {}),
             // If the model declines on policy grounds, the API retries on its default
-            // fallback model inside the same call. Models without fallbacks ignore it.
-            betas: ["server-side-fallback-2026-07-01"],
-            fallbacks: "default",
+            // fallback model inside the same call.
+            ...(isHaiku ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
           },
           { signal },
         );
@@ -108,6 +115,28 @@ export const anthropicProvider: Provider = {
     if (!settings.anthropic.apiKey) throw new ProviderError("no-key", "No API key entered.");
     try {
       await client(settings).models.retrieve(settings.anthropic.model);
+    } catch (e) {
+      throw mapError(e);
+    }
+  },
+
+  async listModels(settings) {
+    if (!settings.anthropic.apiKey) throw new ProviderError("no-key", "No API key entered.");
+    try {
+      const out: ModelOption[] = [];
+      for await (const m of client(settings).models.list({ lifecycle: ["active"] })) {
+        const created = Date.parse(m.created_at);
+        out.push({
+          id: m.id,
+          label: m.display_name || m.id,
+          line: m.line,
+          createdAt: Number.isFinite(created) ? created : 0,
+          webSearch: m.capabilities?.server_tools?.web_search?.supported ?? null,
+          effort: m.capabilities?.effort?.supported ?? null,
+          maxTokens: m.max_tokens,
+        });
+      }
+      return out;
     } catch (e) {
       throw mapError(e);
     }

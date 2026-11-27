@@ -10,7 +10,7 @@ and collects nothing for its developer.
 
 | Data | Where it is stored | Where it is sent |
 |---|---|---|
-| Your API key (e.g. Anthropic) | In your browser only (`chrome.storage.local`, not synced) | Only to the provider it belongs to (`api.anthropic.com`), to authenticate your requests |
+| Your API key (e.g. Anthropic) | In your browser only (`chrome.storage.local`, not synced) | Only to the provider it belongs to (`api.anthropic.com`), to authenticate your requests, including fetching the list of models it can use |
 | Your settings (model, prompts, web search on or off) | In your browser only | The relevant prompt is sent to the provider with each summary or fact-check you request |
 | Video transcript, title and channel name | Cached in your browser | Sent to the provider **only when you click Summarize or Verify claims** on that video |
 | Generated summaries and fact-checks | Cached in your browser | Nowhere |

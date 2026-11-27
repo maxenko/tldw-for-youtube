@@ -37,11 +37,35 @@ export async function setSettings(sw, overrides = {}) {
   await sw.evaluate(
     (o) =>
       chrome.storage.local.set({
-        settings: { provider: "anthropic", prompt: "Give me the essential takeaways", anthropic: { apiKey: "sk-ant-test", model: "claude-opus-5-5", effort: "medium" }, ...o },
+        settings: { provider: "anthropic", prompt: "Give me the essential takeaways", anthropic: { apiKey: "sk-ant-test", model: "claude-sonnet-5-5", effort: "medium" }, ...o },
       }),
     overrides,
   );
 }
+
+/** What the mocked models API lists: one of each line, plus an older Sonnet. */
+const e2eModel = (id, display_name, line, created_at) => ({
+  type: "model",
+  id,
+  display_name,
+  line,
+  created_at,
+  lifecycle: "active",
+  max_tokens: 128000,
+  capabilities: { server_tools: { supported: true, web_search: { supported: true }, code_execution: { supported: true } }, effort: { supported: true } },
+});
+const E2E_MODELS_PAGE = {
+  data: [
+    e2eModel("claude-sonnet-5-5", "Claude Sonnet 5.5", "sonnet", "2026-10-01T00:00:00Z"),
+    e2eModel("claude-opus-5-5", "Claude Opus 5.5", "opus", "2026-09-01T00:00:00Z"),
+    e2eModel("claude-haiku-5-5", "Claude Haiku 5.5", "haiku", "2026-09-15T00:00:00Z"),
+    e2eModel("claude-fable-5-2", "Claude Fable 5.2", "fable", "2026-08-01T00:00:00Z"),
+    e2eModel("claude-sonnet-5", "Claude Sonnet 5", "sonnet", "2026-03-01T00:00:00Z"),
+  ],
+  has_more: false,
+  first_id: "claude-sonnet-5-5",
+  last_id: "claude-sonnet-5",
+};
 
 /** The web page the mocked web search finds and cites. */
 export const E2E_SOURCE = { url: "https://example.org/e2e-source", title: "E2E source page" };
@@ -49,9 +73,15 @@ export const E2E_SOURCE = { url: "https://example.org/e2e-source", title: "E2E s
 /** Serves a streamed Messages API reply. `reply(body)` returns the Markdown to stream. */
 export async function mockClaude(ctx, reply) {
   const calls = [];
+  calls.modelListRequests = 0;
   const ev = (name, data) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
   await ctx.route("https://api.anthropic.com/**", async (route) => {
     const req = route.request();
+    // The models API (GET, free) is answered separately and not counted as a call.
+    if (req.method() === "GET" && new URL(req.url()).pathname.startsWith("/v1/models")) {
+      calls.modelListRequests++;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(E2E_MODELS_PAGE) });
+    }
     const body = req.postDataJSON();
     calls.push({ url: req.url(), headers: req.headers(), body });
     const text = reply(body);
@@ -139,9 +169,10 @@ export function panel(page) {
     headerButtons: root.locator("header button"),
     status: root.locator(".status"),
     summary: root.locator(".summary"),
-    meta: root.locator(".meta"),
-    copy: root.locator('.meta button[data-action="copy"]'),
-    regenerate: root.locator('.meta button[data-action="regenerate"]'),
+    runCard: root.locator(".runcard"),
+    modelSelect: root.locator(".runcard select"),
+    copy: root.locator('.runcard button[data-action="copy"]'),
+    regenerate: root.locator('.runcard button[data-action="regenerate"]'),
   };
 }
 

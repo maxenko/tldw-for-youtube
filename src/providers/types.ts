@@ -1,4 +1,5 @@
 import type { ErrorCode } from "../shared/protocol";
+import type { ModelOption } from "../shared/models";
 import type { Source } from "../shared/prompt";
 import type { Settings } from "../shared/settings";
 
@@ -15,6 +16,8 @@ export interface SummarizeInput {
   webSearch?: boolean;
   /** Progress besides text, e.g. "Searching: …". */
   onActivity?: (text: string) => void;
+  /** What the provider's API said about the selected model, if known. */
+  modelInfo?: ModelOption;
 }
 
 export interface SummarizeResult {
@@ -35,6 +38,8 @@ export interface Provider {
   summarize(input: SummarizeInput): Promise<SummarizeResult>;
   /** Cheap credential check for the options page (no tokens spent). */
   test(settings: Settings): Promise<void>;
+  /** The models this key can use (no tokens spent). */
+  listModels(settings: Settings): Promise<ModelOption[]>;
 }
 
 export class ProviderError extends Error {

@@ -48,6 +48,7 @@ try {
   await openVideo(page, VIDEO_LONG);
   check("panel shows the intro on a fresh video", /Summarize for the key takeaways/.test(await ui.summary.textContent()) && (await ui.summarize.isEnabled()));
   const labels = await ui.headerButtons.evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label") ?? ""));
+  check("opening a video sends nothing", calls.length === 0 && calls.modelListRequests === 0);
   check("every icon button has a label", labels.length >= 5 && labels.every((l) => l.length > 3), labels.join(" | "));
   await page.waitForTimeout(2000);
   let t0 = Date.now();
@@ -61,7 +62,7 @@ try {
 
   const sent = calls[0]?.body;
   check("one API call", calls.length === 1);
-  check("request: model, effort, fallbacks, streaming", sent.model === "claude-opus-5-5" && sent.output_config?.effort === "medium" && sent.fallbacks === "default" && sent.stream === true);
+  check("request: model, effort, fallbacks, streaming", sent.model === "claude-sonnet-5-5" && sent.output_config?.effort === "medium" && sent.fallbacks === "default" && sent.stream === true);
   check("request carries title and timestamped transcript", /<title>.+<\/title>/.test(sent.messages[0].content) && /\[0:0\d\] \S/.test(sent.messages[0].content));
 
   const long = (await cachedTranscripts(sw)).find((t) => t.videoId === VIDEO_LONG);
@@ -90,7 +91,7 @@ try {
   );
   check("cited sources are listed as links", (await sourceLinks().count()) === 1 && (await sourceLinks().textContent()) === E2E_SOURCE.title);
   check("Verify claims shows as the active result", (await pressed(ui.verify)) && !(await pressed(ui.summarize)));
-  check("fact-check footer says web search", /Fact-check with web search/.test(await ui.meta.textContent()));
+  check("fact-check card names model and web search", /Fact-check by Sonnet 5.5 · web search/.test(await ui.runCard.textContent()));
   const score = ui.root.locator(".score");
   const scoreText = await score.textContent();
   check(
@@ -127,11 +128,25 @@ try {
   // 2. Reload: both results cached, no API call.
   await page.reload({ waitUntil: "domcontentloaded" });
   await ui.copy.waitFor({ timeout: 30000 });
-  check("reload shows the cached summary", (await ui.meta.textContent()).startsWith("Cached") && calls.length === 3);
-  check("footer offers Regenerate", await ui.regenerate.isVisible());
+  check("reload shows the cached summary", (await ui.runCard.textContent()).includes("Cached") && calls.length === 3);
+  check("run card offers Re-run", await ui.regenerate.isVisible());
   await ui.verify.click();
   await page.waitForTimeout(300);
   check("reload keeps the cached fact-check", calls.length === 3 && (await sourceLinks().count()) === 1);
+
+  // Switch model on the run card and run the summary again with it.
+  await ui.summarize.click();
+  await page.waitForTimeout(300);
+  check("run card names the summary's model", /Summary by Sonnet 5\.5/.test(await ui.runCard.textContent()));
+  const choices = await ui.modelSelect.evaluate((s) => [...s.options].map((o) => o.textContent));
+  check("model menu lists the newest of each line, from the API", choices.join(",") === "Haiku 5.5,Sonnet 5.5,Opus 5.5,Fable 5.2", choices.join(", "));
+  await ui.modelSelect.selectOption("claude-opus-5-5");
+  await page.waitForTimeout(300);
+  check("picking a model alone costs nothing", calls.length === 3);
+  await ui.regenerate.click();
+  await page.waitForFunction(() => /Summary by Opus 5\.5/.test(document.querySelector("#tldw-panel").shadowRoot.querySelector(".runcard").textContent), null, { timeout: 60000 });
+  const saved = await sw.evaluate(async () => (await chrome.storage.local.get("settings")).settings.anthropic.model);
+  check("Re-run uses the chosen model and keeps it", calls.length === 4 && calls[3].body.model === "claude-opus-5-5" && saved === "claude-opus-5-5", saved);
   await page.evaluate(() => (window.__e2eDocument = true));
 
   // 3. In-page navigation to a video without captions.
@@ -139,11 +154,12 @@ try {
   t0 = Date.now();
   await ui.summarize.click();
   await page.waitForFunction(() => /No transcript/.test(document.querySelector("#tldw-panel").shadowRoot.querySelector(".status").textContent), null, { timeout: 60000 });
-  check("no-captions video says so, without an API call", calls.length === 3, `${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  check("no-captions video says so, without an API call", calls.length === 4, `${((Date.now() - t0) / 1000).toFixed(1)} s`);
 
   // 4. In-page navigation to another captioned video, then summarize it.
   await spaNavigate(page, VIDEO_SHORT);
   check("new video shows the intro", /Summarize for the key takeaways/.test(await ui.summary.textContent()) && !(await pressed(ui.verify)));
+  check("intro offers the model menu, on the model last used", (await ui.modelSelect.inputValue()) === "claude-opus-5-5");
   await summarize();
   const short = (await cachedTranscripts(sw)).find((t) => t.videoId === VIDEO_SHORT);
   check("second transcript is that video's", !!short && short.segments.at(-1).t.startsWith("15:"), `last ${short?.segments.at(-1).t}`);
@@ -153,7 +169,7 @@ try {
   // 5. Back to the first video in-page: cached.
   await spaNavigate(page, VIDEO_LONG);
   await ui.copy.waitFor({ timeout: 20000 });
-  check("going back shows the cached summary", (await ui.meta.textContent()).startsWith("Cached") && calls.length === 4);
+  check("going back shows the cached summary", (await ui.runCard.textContent()).includes("Cached") && calls.length === 5);
 
   // 6. Settings page.
   const opt = await ctx.newPage();

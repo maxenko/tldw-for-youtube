@@ -39,7 +39,11 @@
         <label for="model">Model</label>
         <select id="model"></select>
         <input id="customModel" type="text" spellcheck="false" placeholder="Model id, e.g. claude-opus-5-5" hidden />
-        <p class="hint">A one-hour video is roughly 10–15k input tokens: about $0.05 on Opus 5.5, under a cent on Haiku 5.5.</p>
+        <p id="modelHint" class="hint"></p>
+        <p class="hint">
+          A one-hour video is roughly 10–15k input tokens: a summary costs about $0.04 on Sonnet 5.5 (the default), about
+          twice that on Opus 5.5, under a cent on Haiku 5.5. You can also switch models in the TL;DW panel, on each result.
+        </p>
 
         <label for="effort">Effort</label>
         <select id="effort">

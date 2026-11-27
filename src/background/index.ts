@@ -11,9 +11,11 @@ import {
   type ResultKind,
   type VideoMeta,
 } from "../shared/protocol";
+import type { ModelOption } from "../shared/models";
 import { loadSettings, type Settings } from "../shared/settings";
 import { toTimestampedText } from "../shared/transcript";
 import * as cache from "./cache";
+import { effectiveSettings, listModels } from "./models";
 
 // ---------------------------------------------------------------------------------------
 // Jobs: one running generation per cache key, i.e. per (video, kind, prompt, and for a
@@ -57,7 +59,7 @@ function updateKeepAlive() {
   }
 }
 
-async function runJob(key: string, job: Job, meta: VideoMeta, settings: Settings) {
+async function runJob(key: string, job: Job, meta: VideoMeta, settings: Settings, modelInfo: ModelOption | undefined) {
   try {
     const provider = providerFor(settings);
     const transcript = await cache.getTranscript(meta.videoId);
@@ -72,6 +74,7 @@ async function runJob(key: string, job: Job, meta: VideoMeta, settings: Settings
       settings,
       signal: job.abort.signal,
       webSearch,
+      modelInfo,
       onText: (delta) => {
         job.text += delta;
         broadcast(job, { type: "delta", text: delta });
@@ -111,7 +114,7 @@ async function runJob(key: string, job: Job, meta: VideoMeta, settings: Settings
 }
 
 async function start(port: chrome.runtime.Port, kind: ResultKind, meta: VideoMeta, force: boolean) {
-  const settings = await loadSettings();
+  const { settings, info } = await effectiveSettings(await loadSettings());
   const provider = providerFor(settings);
   const problem = provider.configProblem(settings);
   if (problem) return send(port, { type: "error", code: "no-key", message: problem });
@@ -135,7 +138,9 @@ async function start(port: chrome.runtime.Port, kind: ResultKind, meta: VideoMet
   jobs.set(key, job);
   updateKeepAlive();
   send(port, { type: "snapshot", text: "" });
-  void runJob(key, job, meta, settings);
+  void runJob(key, job, meta, settings, info);
+  // The user is contacting the provider anyway: refresh a stale model list on the side.
+  void listModels(settings).catch(() => undefined);
 }
 
 chrome.runtime.onConnect.addListener((port) => {
@@ -157,7 +162,7 @@ chrome.runtime.onConnect.addListener((port) => {
 async function handle(req: Request): Promise<unknown> {
   switch (req.type) {
     case "get-results": {
-      const settings = await loadSettings();
+      const { settings } = await effectiveSettings(await loadSettings());
       const summaryInputs = cache.inputsFor("summary", settings);
       const checkInputs = cache.inputsFor("check", settings);
       const runningKind = (["summary", "check"] as const).find((k) =>
@@ -184,6 +189,8 @@ async function handle(req: Request): Promise<unknown> {
     case "open-options":
       await chrome.runtime.openOptionsPage();
       return true;
+    case "list-models":
+      return await listModels(await loadSettings(), { refresh: req.refresh, cachedOnly: req.cachedOnly });
     case "test-provider": {
       const settings = await loadSettings();
       try {

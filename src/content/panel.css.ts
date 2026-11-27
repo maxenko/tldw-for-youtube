@@ -128,10 +128,17 @@ button.icon[data-action="stop"] { color: var(--danger); }
 .v-false { background: var(--v-false); }
 .v-unsupported { background: var(--v-unsupported); }
 .v-unverifiable { background: var(--v-unverifiable); }
-.meta { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--layer); font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
-.meta:empty { display: none; }
-/* The info text shrinks with an ellipsis so the Copy button never wraps to its own line. */
-.meta .info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meta button { height: 26px; font-size: 12px; padding: 0 10px; }
-.intro { color: var(--muted); margin: 2px 0 8px; }
+/* Run card at the top of a result: who wrote it, and a model menu to run it again. */
+.runcard { margin: 4px 0 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--layer-strong); font-size: 12px; color: var(--muted); }
+.runcard:empty { display: none; }
+.runcard .info { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 6px; }
+.runcard .row { display: flex; gap: 6px; align-items: center; }
+.runcard .label { font-weight: 500; color: var(--fg); }
+.runcard button { height: 26px; font-size: 12px; padding: 0 10px; }
+.runcard select {
+  flex: 1; min-width: 0; height: 26px; font: inherit; font-size: 12px; font-weight: 500;
+  color: var(--fg); background: var(--layer); border: none; border-radius: 13px; padding: 0 8px; cursor: pointer;
+}
+.runcard select:hover { background: var(--layer-strong); }
+.runcard select:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }.intro { color: var(--muted); margin: 2px 0 8px; }
 `;

@@ -10,6 +10,7 @@ import {
   type CachedResult,
   type GetResultsReply,
   type HarvestResult,
+  type ListModelsReply,
   type PortIn,
   type PortOut,
   type Request,
@@ -18,6 +19,8 @@ import {
   type VideoMeta,
 } from "../shared/protocol";
 import { toTimestampedText } from "../shared/transcript";
+import { panelChoices, shortLabel, type ModelOption } from "../shared/models";
+import { loadSettings, normalizeSettings, saveSettings } from "../shared/settings";
 import { accuracyBand, percentages, VERDICT_LABELS, VERDICTS, verdictStats } from "../shared/verdicts";
 import { icon, type IconName } from "./icons";
 import { PANEL_CSS } from "./panel.css";
@@ -107,7 +110,8 @@ type Ui = {
   /** The accuracy card above a fact-check. */
   score: HTMLElement;
   output: HTMLElement;
-  meta: HTMLElement;
+  /** The run card at the top of a result: which model made it, a model menu, Re-run, Copy. */
+  runCard: HTMLElement;
 };
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -175,11 +179,11 @@ function buildUi(): Ui {
   const status = el("div", "status");
   status.setAttribute("role", "status");
   const output = el("div", "summary");
-  const meta = el("div", "meta");
+  const runCard = el("div", "runcard");
   const score = el("div", "score");
   score.setAttribute("role", "group");
   score.setAttribute("aria-label", "Accuracy of this video's claims");
-  body.append(status, score, output, meta);
+  body.append(status, runCard, score, output);
   card.append(header, body);
   root.append(style, card);
 
@@ -187,7 +191,7 @@ function buildUi(): Ui {
     if (r.panelCollapsed) card.classList.add("collapsed");
   });
 
-  return { host, card, actions, copyTranscript, stop, status, score, output, meta };
+  return { host, card, actions, copyTranscript, stop, status, score, output, runCard };
 }
 
 let ui: Ui | null = null;
@@ -234,6 +238,9 @@ let renderQueued = false;
 let results: Record<ResultKind, CachedResult | null> = { summary: null, check: null };
 /** Which result the panel shows (or is generating); null on the idle intro. */
 let view: ResultKind | null = null;
+/** Models to offer, and the one set in settings (used by the next run). */
+let models: ModelOption[] = [];
+let currentModel = "";
 /** What is running for this panel right now, if anything. */
 let busy: ResultKind | "transcript" | null = null;
 
@@ -323,33 +330,81 @@ function setBusy(next: typeof busy) {
   updateButtons();
 }
 
-function showMeta(r: CachedResult | null, note?: string) {
+/** "Sonnet 5.5" for a model id, from the model list when it is there. */
+function modelName(id: string): string {
+  const m = models.find((x) => x.id === id);
+  return m ? shortLabel(m.label) : id;
+}
+
+/** A menu of models. Choosing one spends nothing; it only picks what the next run uses. */
+function modelSelect(selected: string): HTMLSelectElement {
+  const select = el("select", "model");
+  select.setAttribute("aria-label", "Model");
+  select.title = "Model to use";
+  for (const m of panelChoices(models, selected)) select.append(new Option(shortLabel(m.label), m.id));
+  select.value = selected;
+  return select;
+}
+
+/** Makes `id` the model in settings, so the next Summarize or Verify uses it too. */
+async function useModel(id: string) {
+  if (!id || id === currentModel) return;
+  currentModel = id;
+  const settings = await loadSettings();
+  await saveSettings({ ...settings, anthropic: { ...settings.anthropic, model: id } });
+}
+
+function smallButton(text: string, action: string, title: string, onClick: () => void): HTMLButtonElement {
+  const b = el("button", undefined, text);
+  b.type = "button";
+  b.dataset.action = action;
+  b.title = title;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+/**
+ * The run card. With a result: who wrote it and when, plus a model menu, Re-run (with the
+ * chosen model) and Copy. Without one (the idle intro): just the model menu.
+ */
+function showRunCard(r: CachedResult | null, note?: string) {
   if (!ui) return;
-  ui.meta.replaceChildren();
-  if (!r) return;
+  const card = ui.runCard;
+  card.replaceChildren();
+  if (!r) {
+    if (view !== null || busy !== null || !videoId) return;
+    const row = el("div", "row");
+    const select = modelSelect(currentModel);
+    select.addEventListener("change", () => void useModel(select.value));
+    row.append(el("span", "label", "Model"), select);
+    card.append(row);
+    return;
+  }
   const kind = r.kind ?? "summary";
   const when = new Date(r.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  const parts = [note, kind === "check" ? (r.webSearch ? "Fact-check with web search" : "Fact-check, no web search") : undefined, r.model, when];
-  const info = el("span", "info", parts.filter(Boolean).join(" · "));
+  const by = `${kind === "check" ? "Fact-check" : "Summary"} by ${modelName(r.model)}`;
+  const parts = [by, kind === "check" ? (r.webSearch ? "web search" : "no web search") : undefined, note, when];
+  const info = el("div", "info", parts.filter(Boolean).join(" · "));
   info.title = info.textContent ?? "";
-  ui.meta.append(info);
 
-  const regenerate = el("button", undefined, "Regenerate");
-  regenerate.type = "button";
-  regenerate.dataset.action = "regenerate";
-  regenerate.title = `Write a new ${KINDS[kind].noun} (calls the API again)`;
-  regenerate.addEventListener("click", () => void run(kind, true));
-  const copy = el("button", undefined, "Copy");
-  copy.type = "button";
-  copy.dataset.action = "copy";
-  copy.title = `Copy this ${KINDS[kind].noun}`;
-  copy.addEventListener("click", () => {
+  const select = modelSelect(panelChoices(models, currentModel).some((m) => m.id === r.model) ? r.model : currentModel);
+  const rerun = smallButton("Re-run", "regenerate", "", () => {
+    void useModel(select.value).then(() => run(kind, true));
+  });
+  const titleFor = () => {
+    rerun.title = `Write a new ${KINDS[kind].noun} with ${modelName(select.value)} (calls the API again)`;
+  };
+  titleFor();
+  select.addEventListener("change", titleFor);
+  const copy = smallButton("Copy", "copy", `Copy this ${KINDS[kind].noun}`, () => {
     void navigator.clipboard.writeText(r.text).then(() => {
       copy.textContent = "Copied";
       setTimeout(() => (copy.textContent = "Copy"), 1500);
     });
   });
-  ui.meta.append(regenerate, copy);
+  const row = el("div", "row");
+  row.append(select, rerun, copy);
+  card.append(info, row);
 }
 
 function showIdle(needsSetup: boolean) {
@@ -358,11 +413,12 @@ function showIdle(needsSetup: boolean) {
   view = null;
   ui.output.replaceChildren();
   renderScore();
-  showMeta(null);
   setBusy(null);
   if (needsSetup) {
+    ui.runCard.replaceChildren();
     setStatus("Welcome! Add your Anthropic API key in settings (the gear button) to start.");
   } else {
+    showRunCard(null); // the model menu, so a model can be picked before the first run
     setStatus("");
     ui.output.append(
       el(
@@ -386,7 +442,7 @@ function showResult(r: CachedResult, fromCache: boolean) {
   if (fromCache) ui.output.scrollTop = 0;
   setBusy(null);
   setStatus(r.stopReason === "max_tokens" ? `The ${KINDS[kind].noun} hit the length limit and was cut short.` : "");
-  showMeta(r, fromCache ? "Cached" : undefined);
+  showRunCard(r, fromCache ? "Cached" : undefined);
 }
 
 function showError(message: string) {
@@ -428,13 +484,13 @@ function attach(kind: ResultKind, meta: VideoMeta, force: boolean, mySession: nu
   port = p;
   view = kind;
   setBusy(kind);
-  setStatus(KINDS[kind].busy, "busy");
+  setStatus(`${KINDS[kind].busy.replace(/…$/, "")} with ${modelName(currentModel)}…`, "busy");
   p.onMessage.addListener((msg: PortOut) => {
     if (mySession !== session || port !== p) return;
     switch (msg.type) {
       case "snapshot":
         text = msg.text;
-        showMeta(null);
+        showRunCard(null);
         queueRender();
         break;
       case "delta":
@@ -479,7 +535,7 @@ async function run(kind: ResultKind, force: boolean) {
   text = "";
   ui.output.replaceChildren();
   renderScore();
-  showMeta(null);
+  showRunCard(null);
   try {
     if (!(await loadTranscript(id, mySession))) return;
     if (mySession !== session) return;
@@ -563,8 +619,14 @@ async function onNavigate(force = false) {
   }
   if (!ui) return;
   try {
-    const reply = await ask<GetResultsReply>({ type: "get-results", videoId: id });
+    const [reply, modelList, settings] = await Promise.all([
+      ask<GetResultsReply>({ type: "get-results", videoId: id }),
+      ask<ListModelsReply>({ type: "list-models", cachedOnly: true }),
+      loadSettings(),
+    ]);
     if (mySession !== session) return;
+    models = modelList.models;
+    currentModel = settings.anthropic.model;
     results = { summary: reply.summary, check: reply.check };
     if (reply.running) attach(reply.running, readMeta(id), false, mySession);
     else if (reply.summary) showResult(reply.summary, true);
@@ -580,8 +642,28 @@ document.addEventListener("yt-navigate-finish", () => void onNavigate());
 window.addEventListener("popstate", () => void onNavigate());
 void onNavigate();
 
+/** Settings with the model blanked, to tell a model switch from other changes. */
+function withoutModel(raw: unknown): string {
+  const s = normalizeSettings(raw);
+  return JSON.stringify({ ...s, anthropic: { ...s.anthropic, model: "" } });
+}
+
 // When settings change (new key, new prompt), refresh what the panel shows for this video,
-// unless something is streaming in right now.
+// unless something is streaming in right now. A model switch alone changes no cached result
+// (results are kept per prompt), so it only updates the menus.
 chrome.storage.onChanged.addListener((changes) => {
-  if (changes.settings && !port && videoId) void onNavigate(true);
+  const c = changes.settings;
+  if (!c) return;
+  const model = normalizeSettings(c.newValue).anthropic.model;
+  if (withoutModel(c.oldValue) === withoutModel(c.newValue)) {
+    if (model === currentModel) return; // our own switch, already shown
+    currentModel = model;
+    if (!busy && ui) {
+      const r = view ? results[view] : null;
+      if (r) showRunCard(r, ui.runCard.textContent?.includes("Cached") ? "Cached" : undefined);
+      else if (view === null) showRunCard(null);
+    }
+    return;
+  }
+  if (!port && videoId) void onNavigate(true);
 });

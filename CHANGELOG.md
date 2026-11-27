@@ -3,6 +3,19 @@
 Versioning: a patch bump (0.1.0 → 0.1.1) for every fix or tweak, a minor bump
 (0.1.0 → 0.2.0) for every new feature. See CLAUDE.md.
 
+## 0.3.0 (2026-11-27)
+
+- **Models from Anthropic:** the model list comes from Anthropic's models API with your key
+  (kept a day), so new models appear without an update. Before a key is entered, a built-in
+  list is shown.
+- **Sonnet 5.5 is the new default** for new installs. A model you already chose stays.
+- **Run card** at the top of every summary and fact-check: which model wrote it and when,
+  a menu of the newest Haiku, Sonnet, Opus and Fable, **Re-run** with the chosen model, and
+  Copy. Picking a model costs nothing; Re-run makes it your default. The idle panel shows
+  the same menu, so you can pick before the first run.
+- Requests adapt to the model: Haiku gets the web search tool version it supports, and
+  effort is only sent to models that take it.
+
 ## 0.2.0 (2026-11-27)
 
 - **Verify claims:** fact-checks the video's claims (Accurate, Misleading, False,
